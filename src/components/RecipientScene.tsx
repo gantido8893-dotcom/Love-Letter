@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FLOWERS, THEMES, getMusicSrc, type CardConfig } from "@/lib/card";
-import { getShortIdFromLocation, readCardFromLocation } from "@/lib/card-url";
+import {
+  getShortIdFromLocation,
+  isShareLocation,
+  readCardFromLocation,
+} from "@/lib/card-url";
 import { loadShortCard } from "@/lib/supabase";
 import { Envelope } from "./Envelope";
 import { AsciiBouquet } from "./AsciiBouquet";
@@ -18,6 +22,8 @@ const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   const [card, setCard] = useState<CardConfig>(initialCard);
+  // Default to true during SSR/initial render so "Create your own" never flashes on shared links.
+  const [isRecipientLink, setIsRecipientLink] = useState(true);
   const [loadingShort, setLoadingShort] = useState(false);
   const [phase, setPhase] = useState<Phase>("sealed");
   const [swarmTrigger, setSwarmTrigger] = useState(0);
@@ -42,6 +48,8 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   useEffect(() => {
     let active = true;
     const syncFromHash = async () => {
+      const shared = isShareLocation();
+      setIsRecipientLink(shared);
       const shortId = getShortIdFromLocation();
       if (shortId) {
         setLoadingShort(true);
@@ -96,6 +104,23 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isRecipientLink) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (
+        e.key === "F12" ||
+        (mod && (key === "c" || key === "x" || key === "s" || key === "p" || key === "u")) ||
+        (mod && e.shiftKey && (key === "i" || key === "j" || key === "c"))
+      ) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isRecipientLink]);
+
   const handleOpen = useCallback(() => {
     if (phase !== "sealed") return;
     setPhase("opening");
@@ -122,6 +147,11 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
       ref={sceneRef}
       className="recipient-scene"
       data-theme={sceneThemeId}
+      data-protected={isRecipientLink ? "true" : undefined}
+      onContextMenu={isRecipientLink ? (e) => e.preventDefault() : undefined}
+      onCopy={isRecipientLink ? (e) => e.preventDefault() : undefined}
+      onCut={isRecipientLink ? (e) => e.preventDefault() : undefined}
+      onDragStart={isRecipientLink ? (e) => e.preventDefault() : undefined}
       style={{
         ["--bg" as string]: isMarvel ? sceneTheme.background : flowerTheme.background,
         ["--glow" as string]: isMarvel ? sceneTheme.glow : flowerTheme.glow,
@@ -134,11 +164,13 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
       <div className="scene-grain" aria-hidden="true" />
       {isMarvel ? <div className="scene-marvel-grid" aria-hidden="true" /> : null}
 
-      <div className="scene-topbar">
-        <Link href="/admin" className="scene-topbar-link">
-          Create your own
-        </Link>
-      </div>
+      {!isRecipientLink ? (
+        <div className="scene-topbar">
+          <Link href="/admin" className="scene-topbar-link">
+            Create your own
+          </Link>
+        </div>
+      ) : null}
 
       {phase !== "open" ? (
         <div className="envelope-stage">

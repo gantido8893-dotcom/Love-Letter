@@ -123,6 +123,12 @@ export function getShortIdFromLocation(): string | null {
   return /^[a-z0-9_-]{4,24}$/i.test(id) ? id : null;
 }
 
+export function isShareLocation(): boolean {
+  if (typeof window === "undefined") return false;
+  const hash = window.location.hash;
+  return hash.startsWith(PREFIX) || hash.startsWith(SHORT_PREFIX);
+}
+
 export function readCardFromLocation(): CardConfig {
   if (typeof window === "undefined") return DEFAULT_CARD;
   const hash = window.location.hash;

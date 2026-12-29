@@ -152,7 +152,14 @@ export const AsciiBouquet = memo(function AsciiBouquet({
               >
                 <span className="polaroid-photo">
                   {/* eslint-disable-next-line @next/next/no-img-element -- supports user-uploaded data URLs and arbitrary links */}
-                  <img src={img.url} alt="" loading="lazy" />
+                  <img
+                    src={img.url}
+                    alt=""
+                    loading="lazy"
+                    draggable={false}
+                    onDragStart={(e) => e.preventDefault()}
+                    onContextMenu={(e) => e.preventDefault()}
+                  />
                 </span>
                 {img.caption ? <span className="polaroid-caption">{img.caption}</span> : null}
               </span>

@@ -49,6 +49,23 @@ body {
   transition: background-color 1.1s ease;
 }
 
+.recipient-scene[data-protected="true"] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.recipient-scene[data-protected="true"] img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+@media print {
+  .recipient-scene[data-protected="true"] {
+    display: none !important;
+  }
+}
+
 .scene-vignette {
   position: fixed;
   inset: 0;
