@@ -6,18 +6,21 @@ import {
   DEFAULT_CARD,
   FLOWERS,
   FLOWER_IDS,
+  MAX_IMAGES,
   MUSIC_PRESETS,
   STAMPS,
   getMusicSrc,
   isSafeAudioUrl,
+  isSafeImageUrl,
   sanitizeCard,
   type CardConfig,
   type FlowerId,
   type MusicPresetId,
+  type PolaroidImage,
   type StampId,
 } from "@/lib/card";
 import { encodeCard } from "@/lib/card-url";
-import { isSupabaseConfigured, uploadMusicFile } from "@/lib/supabase";
+import { isSupabaseConfigured, uploadImageFile, uploadMusicFile } from "@/lib/supabase";
 import { AsciiBouquet } from "./AsciiBouquet";
 import { Letter } from "./Letter";
 import { Stamp } from "./Stamp";
@@ -29,15 +32,49 @@ const SECTIONS = [
   { id: "flowers", num: "01", label: "Flowers" },
   { id: "stamp", num: "02", label: "Stamp" },
   { id: "letter", num: "03", label: "Letter" },
-  { id: "music", num: "04", label: "Music" },
-  { id: "share", num: "05", label: "Share" },
+  { id: "photos", num: "04", label: "Photos" },
+  { id: "music", num: "05", label: "Music" },
+  { id: "share", num: "06", label: "Share" },
 ] as const;
+
+const PHOTO_SLOT_LABELS = ["Top left", "Top right", "Bottom left", "Mid right"] as const;
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please choose an image file.");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not read that image."));
+      el.src = objectUrl;
+    });
+    const maxDim = 480;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable.");
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL("image/jpeg", 0.72);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 export function AdminDashboard() {
   const [card, setCard] = useState<CardConfig>(DEFAULT_CARD);
   const [activeSection, setActiveSection] = useState<string>("flowers");
   const [hydrated, setHydrated] = useState(false);
   const [urlDraft, setUrlDraft] = useState("");
+  const [imageUrlDraft, setImageUrlDraft] = useState("");
+  const [imageUploading, setImageUploading] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
@@ -73,6 +110,79 @@ export function AdminDashboard() {
   const setStamp = (stamp: StampId) => setCard((c) => ({ ...c, stamp }));
   const setLetter = (key: keyof CardConfig["letter"], value: string) =>
     setCard((c) => ({ ...c, letter: { ...c.letter, [key]: value } }));
+  const images = card.images ?? [];
+
+  const handleImageFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setImageError(null);
+    const remaining = MAX_IMAGES - images.length;
+    if (remaining <= 0) {
+      setImageError(`You can add up to ${MAX_IMAGES} Polaroid photos.`);
+      return;
+    }
+    const batch = Array.from(files).slice(0, remaining);
+    setImageUploading(true);
+    try {
+      const added: PolaroidImage[] = [];
+      for (const file of batch) {
+        if (isSupabaseConfigured()) {
+          const uploaded = await uploadImageFile(file);
+          added.push({ url: uploaded.url });
+        } else {
+          const dataUrl = await compressImageToDataUrl(file);
+          added.push({ url: dataUrl });
+        }
+      }
+      setCard((c) => ({
+        ...c,
+        images: [...(c.images ?? []), ...added].slice(0, MAX_IMAGES),
+      }));
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : "Could not add image.");
+    } finally {
+      setImageUploading(false);
+    }
+  };
+
+  const addImageUrl = () => {
+    const trimmed = imageUrlDraft.trim();
+    setImageError(null);
+    if (!trimmed) return;
+    if (images.length >= MAX_IMAGES) {
+      setImageError(`You can add up to ${MAX_IMAGES} Polaroid photos.`);
+      return;
+    }
+    if (!isSafeImageUrl(trimmed)) {
+      setImageError("Enter a valid http(s) image URL.");
+      return;
+    }
+    setCard((c) => ({
+      ...c,
+      images: [...(c.images ?? []), { url: trimmed }].slice(0, MAX_IMAGES),
+    }));
+    setImageUrlDraft("");
+  };
+
+  const updateImageCaption = (index: number, caption: string) =>
+    setCard((c) => ({
+      ...c,
+      images: (c.images ?? []).map((img, i) => (i === index ? { ...img, caption } : img)),
+    }));
+
+  const moveImage = (index: number, delta: -1 | 1) =>
+    setCard((c) => {
+      const next = [...(c.images ?? [])];
+      const target = index + delta;
+      if (target < 0 || target >= next.length) return c;
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...c, images: next };
+    });
+
+  const removeImage = (index: number) =>
+    setCard((c) => ({
+      ...c,
+      images: (c.images ?? []).filter((_, i) => i !== index),
+    }));
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
@@ -258,9 +368,136 @@ export function AdminDashboard() {
             </label>
           </section>
 
-          <section id="music" className="admin-card">
+          <section id="photos" className="admin-card">
             <div className="admin-section-head">
               <span className="step-num">04</span>
+              <div>
+                <h2>Polaroid photos</h2>
+                <p>Up to 4 Polaroid snapshots tucked behind the flowers.</p>
+              </div>
+            </div>
+
+            <div className="photo-insert-row">
+              <label className={`upload-drop photo-upload-drop ${images.length >= MAX_IMAGES ? "is-disabled" : ""}`}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={imageUploading || images.length >= MAX_IMAGES}
+                  onChange={(e) => {
+                    void handleImageFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                <span className="upload-icon">▣</span>
+                <strong>
+                  {imageUploading
+                    ? "Adding photos…"
+                    : images.length >= MAX_IMAGES
+                      ? "All 4 Polaroid slots filled"
+                      : "Upload Polaroid photos"}
+                </strong>
+                <small>JPG, PNG, WebP or GIF · {images.length}/{MAX_IMAGES} added</small>
+              </label>
+
+              <div className="photo-url-box">
+                <label className="field">
+                  <span>Or insert image URL</span>
+                  <div className="photo-url-row">
+                    <input
+                      type="url"
+                      value={imageUrlDraft}
+                      disabled={images.length >= MAX_IMAGES}
+                      onChange={(e) => setImageUrlDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addImageUrl();
+                        }
+                      }}
+                      placeholder="https://example.com/photo.jpg"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-small"
+                      disabled={!imageUrlDraft.trim() || images.length >= MAX_IMAGES}
+                      onClick={addImageUrl}
+                    >
+                      Insert
+                    </button>
+                  </div>
+                </label>
+                {!isSupabaseConfigured() ? (
+                  <p className="field-hint">
+                    Uploaded files are compressed right into your share link (links with photos may be too long for a QR code unless hosted via URL or Supabase).
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {imageError ? <p className="field-error">{imageError}</p> : null}
+
+            {images.length > 0 ? (
+              <div className="photo-slots-grid">
+                {images.map((img, idx) => (
+                  <div key={`${idx}-${img.url.slice(0, 24)}`} className="photo-slot-card">
+                    <div className="photo-slot-head">
+                      <span className="photo-slot-badge">{PHOTO_SLOT_LABELS[idx]}</span>
+                      <div className="photo-slot-actions">
+                        <button
+                          type="button"
+                          className="photo-slot-btn"
+                          onClick={() => moveImage(idx, -1)}
+                          disabled={idx === 0}
+                          aria-label="Move photo earlier"
+                          title="Move earlier"
+                        >
+                          ←
+                        </button>
+                        <button
+                          type="button"
+                          className="photo-slot-btn"
+                          onClick={() => moveImage(idx, 1)}
+                          disabled={idx === images.length - 1}
+                          aria-label="Move photo later"
+                          title="Move later"
+                        >
+                          →
+                        </button>
+                        <button
+                          type="button"
+                          className="photo-slot-btn photo-slot-remove"
+                          onClick={() => removeImage(idx)}
+                          aria-label="Remove photo"
+                          title="Remove photo"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    <div className="photo-slot-polaroid">
+                      <div className="photo-slot-frame">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- supports user-uploaded data URLs and arbitrary links */}
+                        <img src={img.url} alt={`Polaroid ${idx + 1}`} />
+                      </div>
+                      <input
+                        type="text"
+                        className="photo-slot-caption"
+                        maxLength={40}
+                        value={img.caption ?? ""}
+                        onChange={(e) => updateImageCaption(idx, e.target.value)}
+                        placeholder="Optional caption…"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </section>
+
+          <section id="music" className="admin-card">
+            <div className="admin-section-head">
+              <span className="step-num">05</span>
               <div>
                 <h2>Music</h2>
                 <p>Starts gently when the envelope is opened.</p>
@@ -378,7 +615,7 @@ export function AdminDashboard() {
 
           <section id="share" className="admin-card">
             <div className="admin-section-head">
-              <span className="step-num">05</span>
+              <span className="step-num">06</span>
               <div>
                 <h2>Share</h2>
                 <p>Send the link or print the QR code.</p>
@@ -413,7 +650,7 @@ export function AdminDashboard() {
               }}
             >
               <div className="preview-bouquet">
-                <AsciiBouquet flower={card.flower} blooming={false} />
+                <AsciiBouquet flower={card.flower} images={card.images} blooming={false} />
               </div>
               <div className="preview-letter">
                 <Letter letter={card.letter} accent={accent} />
