@@ -5,6 +5,7 @@ const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 export const BUCKET = "card-music";
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const ALLOWED_TYPES = [
   "audio/mpeg",
   "audio/mp3",
@@ -16,6 +17,7 @@ const ALLOWED_TYPES = [
   "audio/aac",
   "audio/webm",
 ];
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 export function isSupabaseConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
@@ -74,5 +76,47 @@ export async function uploadMusicFile(file: File): Promise<UploadResult> {
   return {
     url: data.publicUrl,
     label: file.name.replace(/\.[^.]+$/, "").slice(0, 60),
+  };
+}
+
+/**
+ * Uploads a Polaroid image to the public Supabase Storage bucket and returns
+ * its permanent public URL.
+ */
+export async function uploadImageFile(file: File): Promise<UploadResult> {
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const typeOk =
+    ALLOWED_IMAGE_TYPES.includes(file.type) || ["jpg", "jpeg", "png", "webp", "gif"].includes(ext);
+  if (!typeOk) {
+    throw new Error("Please choose a JPG, PNG, WebP, or GIF image.");
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error("Image must be 8 MB or smaller.");
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error("Supabase is not configured.");
+  }
+
+  const id =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const path = `uploads/images/${id}.${ext || "jpg"}`;
+  const supabase = getClient();
+  const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
+    contentType: file.type || "image/jpeg",
+    upsert: false,
+  });
+  if (error) {
+    throw new Error(`Upload failed: ${error.message}`);
+  }
+
+  const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
+  if (!data?.publicUrl) {
+    throw new Error("Could not get the public image URL.");
+  }
+  return {
+    url: data.publicUrl,
+    label: file.name.replace(/\.[^.]+$/, "").slice(0, 40),
   };
 }
