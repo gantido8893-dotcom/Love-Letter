@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOUQUET_ASCII } from "@/data/bouquets";
-import { FLOWERS, type FlowerId } from "@/lib/card";
+import { FLOWERS, MAX_IMAGES, type FlowerId, type PolaroidImage } from "@/lib/card";
 
 type Segment = { text: string; color: string };
 type FlyingHeart = {
@@ -20,39 +20,54 @@ type FlyingHeart = {
 
 const cache = new Map<FlowerId, Segment[][][]>();
 
+function parseRow(row: string): Segment[] {
+  const segments: Segment[] = [];
+  for (const chunk of row.split(";")) {
+    if (!chunk) continue;
+    const sep = chunk.indexOf(":");
+    if (sep < 0) {
+      segments.push({ color: "", text: chunk });
+      continue;
+    }
+    const rawColor = chunk.slice(0, sep);
+    const text = chunk.slice(sep + 1);
+    const color = rawColor.trimStart();
+    if (color.length < rawColor.length) {
+      segments.push({
+        color: "",
+        text: rawColor.slice(0, rawColor.length - color.length),
+      });
+    }
+    if (text) {
+      segments.push({ color, text });
+    }
+  }
+  return segments;
+}
+
 function parseBouquet(flower: FlowerId): Segment[][][] {
   const cached = cache.get(flower);
   if (cached) return cached;
 
   const data = BOUQUET_ASCII[flower];
-  const layers = data.layers.map((layer) =>
-    layer.map((row) =>
-      row
-        .split(";")
-        .filter(Boolean)
-        .map((chunk) => {
-          const sep = chunk.indexOf(":");
-          return {
-            color: chunk.slice(0, sep),
-            text: chunk.slice(sep + 1),
-          };
-        })
-    )
-  );
+  const layers = data.layers.map((layer) => layer.map(parseRow));
   cache.set(flower, layers);
   return layers;
 }
 
 export function AsciiBouquet({
   flower,
+  images = [],
   blooming = true,
   className = "",
 }: {
   flower: FlowerId;
+  images?: PolaroidImage[];
   blooming?: boolean;
   className?: string;
 }) {
   const layers = useMemo(() => parseBouquet(flower), [flower]);
+  const polaroids = images.slice(0, MAX_IMAGES);
   const centerRow = Math.round(layers[1].length * 0.38);
   const theme = FLOWERS[flower];
   const [hearts, setHearts] = useState<FlyingHeart[]>([]);
@@ -123,28 +138,47 @@ export function AsciiBouquet({
         ASCII digits
       </span>
       <span className="bouquet-shadow" aria-hidden="true" />
-      <span className="bouquet-depth" aria-hidden="true">
-        {layers.map((layer, p) => (
-          <span key={p} className={`ascii-plane ascii-plane-${p}`}>
-            <pre className="ascii-art">
-              {layer.map((segments, y) => (
-                <span
-                  key={y}
-                  className="ascii-row"
-                  style={{
-                    animationDelay: `${Math.abs(y - centerRow) * 14}ms`,
-                  }}
-                >
-                  {segments.map((seg, i) => (
-                    <span key={i} style={{ color: seg.color || "transparent" }}>
-                      {seg.text}
-                    </span>
-                  ))}
+      <span className="bouquet-stage">
+        {polaroids.length > 0 ? (
+          <span className="polaroid-backdrop" aria-hidden="true">
+            {polaroids.map((img, i) => (
+              <span
+                key={`${i}-${img.url.slice(0, 32)}`}
+                className={`polaroid-card polaroid-slot-${i}`}
+                style={{ animationDelay: `${0.35 + i * 0.14}s` }}
+              >
+                <span className="polaroid-photo">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- supports user-uploaded data URLs and arbitrary links */}
+                  <img src={img.url} alt="" loading="lazy" />
                 </span>
-              ))}
-            </pre>
+                {img.caption ? <span className="polaroid-caption">{img.caption}</span> : null}
+              </span>
+            ))}
           </span>
-        ))}
+        ) : null}
+        <span className="bouquet-depth" aria-hidden="true">
+          {layers.map((layer, p) => (
+            <span key={p} className={`ascii-plane ascii-plane-${p}`}>
+              <pre className="ascii-art">
+                {layer.map((segments, y) => (
+                  <span
+                    key={y}
+                    className="ascii-row"
+                    style={{
+                      animationDelay: `${Math.abs(y - centerRow) * 14}ms`,
+                    }}
+                  >
+                    {segments.map((seg, i) => (
+                      <span key={i} style={{ color: seg.color || "transparent" }}>
+                        {seg.text}
+                      </span>
+                    ))}
+                  </span>
+                ))}
+              </pre>
+            </span>
+          ))}
+        </span>
       </span>
       <span className="hearts-layer" aria-hidden="true">
         {hearts.map((h) => (
