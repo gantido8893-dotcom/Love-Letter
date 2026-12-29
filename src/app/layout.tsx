@@ -30,8 +30,9 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "A Little Envelope",
-  description: "An envelope, a heart seal, flowers in ASCII digits and a letter written just for you.",
+  title: "Keepsake",
+  description:
+    "Break the heart seal to bloom an ASCII bouquet, Polaroid snapshots, and a foldable letter set to music.",
 };
 
 export const viewport: Viewport = {
