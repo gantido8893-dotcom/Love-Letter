@@ -4,6 +4,7 @@ import {
   FLOWER_IDS,
   MUSIC_PRESET_IDS,
   STAMP_IDS,
+  THEME_IDS,
   forShareCard,
   sanitizeCard,
   type CardConfig,
@@ -32,14 +33,21 @@ function packCard(card: CardConfig): unknown {
     img.caption ? [img.url, img.caption] : [img.url]
   );
 
+  const themeIdx = Math.max(0, THEME_IDS.indexOf(card.theme ?? "classic"));
+
   const tuple: unknown[] = [
     PACK_VERSION,
     flowerIdx,
     stampIdx,
     [card.letter.to, card.letter.body, card.letter.from, card.letter.date],
     musicPacked,
+    imagesPacked,
   ];
-  if (imagesPacked.length > 0) tuple.push(imagesPacked);
+  if (themeIdx > 0) {
+    tuple.push(themeIdx);
+  } else if (imagesPacked.length === 0) {
+    tuple.pop();
+  }
   return tuple;
 }
 
@@ -72,7 +80,10 @@ function unpackCard(raw: unknown): unknown {
       )
     : [];
 
+  const theme = THEME_IDS[Number(raw[6])] ?? "classic";
+
   return {
+    theme,
     flower,
     stamp,
     letter: {

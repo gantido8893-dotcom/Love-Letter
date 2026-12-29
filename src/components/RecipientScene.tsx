@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { FLOWERS, getMusicSrc, type CardConfig } from "@/lib/card";
+import { FLOWERS, THEMES, getMusicSrc, type CardConfig } from "@/lib/card";
 import { getShortIdFromLocation, readCardFromLocation } from "@/lib/card-url";
 import { loadShortCard } from "@/lib/supabase";
 import { Envelope } from "./Envelope";
@@ -26,8 +26,18 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   const swarmTimer = useRef<number | undefined>(undefined);
   const musicSrc = getMusicSrc(card.music);
   const { play, toggle, muted } = useMusicPlayer(musicSrc);
-  const theme = FLOWERS[card.flower];
-  const accent = card.flower === "lilies" ? "#d8c79a" : theme.swatch;
+  const sceneThemeId = card.theme ?? "classic";
+  const sceneTheme = THEMES[sceneThemeId];
+  const flowerTheme = FLOWERS[card.flower];
+  const isMarvel = sceneThemeId === "marvel";
+  const accent = isMarvel
+    ? sceneTheme.accent
+    : card.flower === "lilies"
+      ? "#d8c79a"
+      : flowerTheme.swatch;
+  const heartPalette = isMarvel
+    ? ["#e13548", "#3ecf8e", "#60d5ff", "#e8c067", "#eef5f9"]
+    : [accent, flowerTheme.accent, "#fff2e2", "#f6a6b8", "#d95b78"];
 
   useEffect(() => {
     let active = true;
@@ -109,16 +119,18 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   return (
     <main
       className="recipient-scene"
+      data-theme={sceneThemeId}
       style={{
-        ["--bg" as string]: theme.background,
-        ["--glow" as string]: theme.glow,
-        ["--accent" as string]: theme.accent,
-        ["--ink" as string]: theme.ink,
+        ["--bg" as string]: isMarvel ? sceneTheme.background : flowerTheme.background,
+        ["--glow" as string]: isMarvel ? sceneTheme.glow : flowerTheme.glow,
+        ["--accent" as string]: isMarvel ? sceneTheme.accent : flowerTheme.accent,
+        ["--ink" as string]: flowerTheme.ink,
         ["--p" as string]: scrollProgress,
       }}
     >
       <div className="scene-vignette" aria-hidden="true" />
       <div className="scene-grain" aria-hidden="true" />
+      {isMarvel ? <div className="scene-marvel-grid" aria-hidden="true" /> : null}
 
       <div className="scene-topbar">
         <Link href="/admin" className="scene-topbar-link">
@@ -132,9 +144,10 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
             <p className="envelope-loading">Opening your keepsake…</p>
           ) : (
             <Envelope
+              theme={sceneThemeId}
               stamp={card.stamp}
               accent={accent}
-              heartColors={[accent, theme.accent, "#fff2e2"]}
+              heartColors={heartPalette}
               opening={phase === "opening"}
               onOpen={handleOpen}
             />
@@ -142,17 +155,22 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
         </div>
       ) : (
         <>
-          <section className="scene-stage" aria-label={`${theme.label} bouquet`}>
-            <AsciiBouquet flower={card.flower} images={card.images} blooming />
+          <section className="scene-stage" aria-label={`${flowerTheme.label} bouquet`}>
+            <AsciiBouquet
+              flower={card.flower}
+              theme={sceneThemeId}
+              images={card.images}
+              blooming
+            />
             <p className="scroll-cue" aria-hidden="true">
               Scroll for the letter
               <span>↓</span>
             </p>
           </section>
           <LetterScroller letter={card.letter} accent={accent} />
-          <BouquetKeepsakes />
+          <BouquetKeepsakes theme={sceneThemeId} />
           {musicSrc ? (
-            <MusicToggle muted={muted} onToggle={toggle} accent={theme.accent} />
+            <MusicToggle muted={muted} onToggle={toggle} accent={isMarvel ? sceneTheme.accent : flowerTheme.accent} />
           ) : null}
           <button type="button" onClick={handleReset} className="scene-replay">
             ↺ Seal again
@@ -160,10 +178,7 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
         </>
       )}
 
-      <HeartSwarm
-        triggerId={swarmTrigger}
-        colors={[accent, theme.accent, "#fff2e2", "#f6a6b8", "#d95b78"]}
-      />
+      <HeartSwarm triggerId={swarmTrigger} colors={heartPalette} />
     </main>
   );
 }

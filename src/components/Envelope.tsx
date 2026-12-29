@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { Stamp } from "./Stamp";
-import type { StampId } from "@/lib/card";
+import type { StampId, ThemeId } from "@/lib/card";
 
 type BurstHeart = {
   x0: number;
@@ -46,12 +46,14 @@ const BURST_HEARTS: BurstHeart[] = [
 ];
 
 export function Envelope({
+  theme = "classic",
   stamp,
   accent,
   heartColors,
   opening,
   onOpen,
 }: {
+  theme?: ThemeId;
   stamp: StampId;
   accent: string;
   heartColors?: string[];
@@ -67,6 +69,7 @@ export function Envelope({
       disabled={opening}
       aria-label="Open the envelope"
       className="envelope-button"
+      data-theme={theme}
       initial={{ opacity: 0, y: 24, scale: 0.94 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       whileHover={opening ? undefined : { y: -6, rotate: -0.8 }}
@@ -145,7 +148,7 @@ export function Envelope({
         animate={opening ? { opacity: 0, y: 8 } : { opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
       >
-        Tap the heart to open
+        {theme === "marvel" ? "Tap the seal to assemble" : "Tap the heart to open"}
       </motion.span>
     </motion.button>
   );

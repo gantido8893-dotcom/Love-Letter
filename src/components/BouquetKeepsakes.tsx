@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { BOUQUET_KEEPSAKES, type AsciiKeepsake } from "@/data/keepsakes";
+import type { ThemeId } from "@/lib/card";
 
 type Segment = { text: string; color: string };
 
@@ -30,8 +31,8 @@ function parseRows(data: AsciiKeepsake): Segment[][] {
   });
 }
 
-function KeepsakeArt({ side }: { side: "left" | "right" }) {
-  const rows = useMemo(() => parseRows(BOUQUET_KEEPSAKES[side]), [side]);
+function KeepsakeArt({ theme, side }: { theme: ThemeId; side: "left" | "right" }) {
+  const rows = useMemo(() => parseRows(BOUQUET_KEEPSAKES[theme][side]), [theme, side]);
   return (
     <pre className="ascii-art keepsake-ascii">
       {rows.map((segments, y) => (
@@ -48,17 +49,17 @@ function KeepsakeArt({ side }: { side: "left" | "right" }) {
 }
 
 /**
- * Shaded ASCII-digit keepsake clusters (varied gift boxes, plush toys, and
- * chocolates) placed in the bottom-left and bottom-right corners of the scene.
+ * Shaded ASCII-digit keepsake clusters placed in the bottom-left and
+ * bottom-right corners of the scene (classic gifts/plushies or Marvel relics/chibis).
  */
-export function BouquetKeepsakes() {
+export function BouquetKeepsakes({ theme = "classic" }: { theme?: ThemeId }) {
   return (
-    <div className="scene-keepsakes" aria-hidden="true">
+    <div className="scene-keepsakes" data-theme={theme} aria-hidden="true">
       <div className="keepsake-cluster keepsake-cluster-left">
-        <KeepsakeArt side="left" />
+        <KeepsakeArt theme={theme} side="left" />
       </div>
       <div className="keepsake-cluster keepsake-cluster-right">
-        <KeepsakeArt side="right" />
+        <KeepsakeArt theme={theme} side="right" />
       </div>
     </div>
   );

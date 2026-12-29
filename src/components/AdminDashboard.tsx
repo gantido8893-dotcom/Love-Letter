@@ -9,6 +9,8 @@ import {
   MAX_IMAGES,
   MUSIC_PRESETS,
   STAMPS,
+  THEMES,
+  THEME_IDS,
   getMusicSrc,
   isSafeAudioUrl,
   isSafeImageUrl,
@@ -18,6 +20,7 @@ import {
   type MusicPresetId,
   type PolaroidImage,
   type StampId,
+  type ThemeId,
 } from "@/lib/card";
 import { encodeCard } from "@/lib/card-url";
 import { isSupabaseConfigured, uploadImageFile, uploadMusicFile } from "@/lib/supabase";
@@ -31,12 +34,13 @@ const DRAFT_KEY = "keepsake-draft";
 const LEGACY_DRAFT_KEYS = ["petal-and-seal-draft", "heart-envelope-draft"];
 
 const SECTIONS = [
-  { id: "flowers", num: "01", label: "Flowers" },
-  { id: "stamp", num: "02", label: "Stamp" },
-  { id: "letter", num: "03", label: "Letter" },
-  { id: "photos", num: "04", label: "Photos" },
-  { id: "music", num: "05", label: "Music" },
-  { id: "share", num: "06", label: "Share" },
+  { id: "theme", num: "01", label: "Theme" },
+  { id: "flowers", num: "02", label: "Flowers" },
+  { id: "stamp", num: "03", label: "Stamp" },
+  { id: "letter", num: "04", label: "Letter" },
+  { id: "photos", num: "05", label: "Photos" },
+  { id: "music", num: "06", label: "Music" },
+  { id: "share", num: "07", label: "Share" },
 ] as const;
 
 const PHOTO_SLOT_LABELS = ["Top left", "Top right", "Bottom left", "Mid right"] as const;
@@ -71,7 +75,7 @@ async function compressImageToDataUrl(file: File): Promise<string> {
 
 export function AdminDashboard() {
   const [card, setCard] = useState<CardConfig>(DEFAULT_CARD);
-  const [activeSection, setActiveSection] = useState<string>("flowers");
+  const [activeSection, setActiveSection] = useState<string>("theme");
   const [hydrated, setHydrated] = useState(false);
   const [urlDraft, setUrlDraft] = useState("");
   const [imageUrlDraft, setImageUrlDraft] = useState("");
@@ -107,11 +111,28 @@ export function AdminDashboard() {
     }
   }, [card, hydrated]);
 
-  const theme = FLOWERS[card.flower];
-  const accent = card.flower === "lilies" ? "#d8c79a" : theme.swatch;
+  const sceneThemeId = card.theme ?? "classic";
+  const sceneTheme = THEMES[sceneThemeId];
+  const flowerTheme = FLOWERS[card.flower];
+  const isMarvel = sceneThemeId === "marvel";
+  const accent = isMarvel
+    ? sceneTheme.accent
+    : card.flower === "lilies"
+      ? "#d8c79a"
+      : flowerTheme.swatch;
   const previewUrl = `/${encodeCard(card)}`;
   const musicSrc = getMusicSrc(card.music);
 
+  const setTheme = (theme: ThemeId) =>
+    setCard((c) => {
+      const nextStamp =
+        theme === "marvel" && c.stamp === "heart-wax"
+          ? "doom-helmet"
+          : theme === "classic" && c.stamp === "doom-helmet"
+            ? "heart-wax"
+            : c.stamp;
+      return { ...c, theme, stamp: nextStamp };
+    });
   const setFlower = (flower: FlowerId) => setCard((c) => ({ ...c, flower }));
   const setStamp = (stamp: StampId) => setCard((c) => ({ ...c, stamp }));
   const setLetter = (key: keyof CardConfig["letter"], value: string) =>
@@ -276,12 +297,43 @@ export function AdminDashboard() {
           </div>
 
           <div className="admin-controls">
-          <section id="flowers" className="admin-card">
+          <section id="theme" className="admin-card">
             <div className="admin-section-head">
               <span className="step-num">01</span>
               <div>
+                <h2>Theme</h2>
+                <p>Changes the envelope, card design, keepsakes, and display backdrop.</p>
+              </div>
+            </div>
+            <div className="flower-grid">
+              {THEME_IDS.map((id) => {
+                const t = THEMES[id];
+                const active = sceneThemeId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`flower-option ${active ? "is-active" : ""}`}
+                    onClick={() => setTheme(id)}
+                    style={{ ["--swatch" as string]: t.swatch }}
+                  >
+                    <span className="flower-swatch" aria-hidden="true">
+                      <span />
+                    </span>
+                    <span className="flower-name">{t.label}</span>
+                    <span className="flower-note">{t.note}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section id="flowers" className="admin-card">
+            <div className="admin-section-head">
+              <span className="step-num">02</span>
+              <div>
                 <h2>Flowers &amp; background</h2>
-                <p>The background shifts to a darker tone of the chosen bloom.</p>
+                <p>The bouquet bloom stays timeless in every theme.</p>
               </div>
             </div>
             <div className="flower-grid">
@@ -309,10 +361,10 @@ export function AdminDashboard() {
 
           <section id="stamp" className="admin-card">
             <div className="admin-section-head">
-              <span className="step-num">02</span>
+              <span className="step-num">03</span>
               <div>
                 <h2>Stamp design</h2>
-                <p>Premade heart seals for the envelope.</p>
+                <p>Wax seals and themed emblems for the envelope.</p>
               </div>
             </div>
             <div className="stamp-grid">
@@ -332,7 +384,7 @@ export function AdminDashboard() {
 
           <section id="letter" className="admin-card">
             <div className="admin-section-head">
-              <span className="step-num">03</span>
+              <span className="step-num">04</span>
               <div>
                 <h2>Your letter</h2>
                 <p>Written by hand on aged paper.</p>
@@ -384,7 +436,7 @@ export function AdminDashboard() {
 
           <section id="photos" className="admin-card">
             <div className="admin-section-head">
-              <span className="step-num">04</span>
+              <span className="step-num">05</span>
               <div>
                 <h2>Polaroid photos</h2>
                 <p>Up to 4 Polaroid snapshots tucked behind the flowers.</p>
@@ -511,7 +563,7 @@ export function AdminDashboard() {
 
           <section id="music" className="admin-card">
             <div className="admin-section-head">
-              <span className="step-num">05</span>
+              <span className="step-num">06</span>
               <div>
                 <h2>Music</h2>
                 <p>Starts gently when the envelope is opened.</p>
@@ -642,7 +694,7 @@ export function AdminDashboard() {
 
           <section id="share" className="admin-card">
             <div className="admin-section-head">
-              <span className="step-num">06</span>
+              <span className="step-num">07</span>
               <div>
                 <h2>Share</h2>
                 <p>Send the link or print the QR code.</p>
@@ -664,20 +716,28 @@ export function AdminDashboard() {
             <div className="preview-heading">
               <div>
                 <h2>Live preview</h2>
-                <p className="preview-subtitle">{FLOWERS[card.flower].label} · {STAMPS.find((s) => s.id === card.stamp)?.label}</p>
+                <p className="preview-subtitle">
+                  {sceneTheme.label} · {FLOWERS[card.flower].label} · {STAMPS.find((s) => s.id === card.stamp)?.label}
+                </p>
               </div>
-              <span className="preview-badge">Draft</span>
+              <span className="preview-badge">{isMarvel ? "Marvel" : "Draft"}</span>
             </div>
             <div
               className="preview-frame"
+              data-theme={sceneThemeId}
               style={{
-                ["--bg" as string]: theme.background,
-                ["--glow" as string]: theme.glow,
-                ["--accent" as string]: theme.accent,
+                ["--bg" as string]: isMarvel ? sceneTheme.background : flowerTheme.background,
+                ["--glow" as string]: isMarvel ? sceneTheme.glow : flowerTheme.glow,
+                ["--accent" as string]: isMarvel ? sceneTheme.accent : flowerTheme.accent,
               }}
             >
               <div className="preview-bouquet">
-                <AsciiBouquet flower={card.flower} images={card.images} blooming={false} />
+                <AsciiBouquet
+                  flower={card.flower}
+                  theme={sceneThemeId}
+                  images={card.images}
+                  blooming={false}
+                />
               </div>
               <div className="preview-letter">
                 <Letter letter={card.letter} accent={accent} />

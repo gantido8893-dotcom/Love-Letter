@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOUQUET_ASCII } from "@/data/bouquets";
-import { FLOWERS, MAX_IMAGES, type FlowerId, type PolaroidImage } from "@/lib/card";
+import { FLOWERS, MAX_IMAGES, type FlowerId, type PolaroidImage, type ThemeId } from "@/lib/card";
 
 type Segment = { text: string; color: string };
 type FlyingHeart = {
@@ -57,11 +57,13 @@ function parseBouquet(flower: FlowerId): Segment[][][] {
 
 export function AsciiBouquet({
   flower,
+  theme: sceneTheme = "classic",
   images = [],
   blooming = true,
   className = "",
 }: {
   flower: FlowerId;
+  theme?: ThemeId;
   images?: PolaroidImage[];
   blooming?: boolean;
   className?: string;
@@ -122,6 +124,7 @@ export function AsciiBouquet({
   return (
     <div
       className={`ascii-bouquet ${blooming ? "is-blooming" : ""} ${className}`}
+      data-theme={sceneTheme}
       role={blooming ? "button" : undefined}
       tabIndex={blooming ? 0 : undefined}
       aria-label={

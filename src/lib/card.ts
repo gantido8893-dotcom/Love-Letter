@@ -1,3 +1,6 @@
+export const THEME_IDS = ["classic", "marvel"] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
+
 export const FLOWER_IDS = ["roses", "lilacs", "lilies", "sunflowers"] as const;
 export type FlowerId = (typeof FLOWER_IDS)[number];
 
@@ -7,6 +10,7 @@ export const STAMP_IDS = [
   "postmark",
   "ribbon",
   "minimal",
+  "doom-helmet",
 ] as const;
 export type StampId = (typeof STAMP_IDS)[number];
 
@@ -38,11 +42,43 @@ export type LetterConfig = {
 };
 
 export type CardConfig = {
+  theme?: ThemeId;
   flower: FlowerId;
   stamp: StampId;
   letter: LetterConfig;
   music: MusicConfig;
   images?: PolaroidImage[];
+};
+
+export type SceneThemeMeta = {
+  id: ThemeId;
+  label: string;
+  note: string;
+  swatch: string;
+  background: string;
+  glow: string;
+  accent: string;
+};
+
+export const THEMES: Record<ThemeId, SceneThemeMeta> = {
+  classic: {
+    id: "classic",
+    label: "Classic",
+    note: "Velvet parchment, wax seals & cozy keepsakes",
+    swatch: "#b93550",
+    background: "#230b13",
+    glow: "#4d1629",
+    accent: "#e79aa8",
+  },
+  marvel: {
+    id: "marvel",
+    label: "Marvel",
+    note: "Loki & Dr. Doom chibis, Mjolnir, Cap's shield & Arc core",
+    swatch: "#2c8c5a",
+    background: "#0b0f18",
+    glow: "#173c2e",
+    accent: "#6ee7b7",
+  },
 };
 
 export type FlowerTheme = {
@@ -107,6 +143,7 @@ export const STAMPS: { id: StampId; label: string; note: string }[] = [
   { id: "postmark", label: "Vintage Postmark", note: "Ink cancellation rings" },
   { id: "ribbon", label: "Ribbon Heart", note: "Tied with a bow" },
   { id: "minimal", label: "Minimal Line", note: "Fine single stroke" },
+  { id: "doom-helmet", label: "Dr. Doom Seal", note: "Latverian steel mask" },
 ];
 
 export const MUSIC_PRESETS: {
@@ -136,6 +173,7 @@ export const MUSIC_PRESETS: {
 ];
 
 export const DEFAULT_CARD: CardConfig = {
+  theme: "classic",
   flower: "roses",
   stamp: "heart-wax",
   letter: {
@@ -211,6 +249,9 @@ export function sanitizeCard(raw: unknown): CardConfig {
     ? obj.letter
     : {}) as Record<string, unknown>;
 
+  const theme = THEME_IDS.includes(obj.theme as ThemeId)
+    ? (obj.theme as ThemeId)
+    : "classic";
   const flower = FLOWER_IDS.includes(obj.flower as FlowerId)
     ? (obj.flower as FlowerId)
     : DEFAULT_CARD.flower;
@@ -251,6 +292,7 @@ export function sanitizeCard(raw: unknown): CardConfig {
   }
 
   return {
+    theme,
     flower,
     stamp,
     letter: {
