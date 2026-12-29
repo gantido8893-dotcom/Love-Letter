@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FLOWERS, getMusicSrc, type CardConfig } from "@/lib/card";
 import { readCardFromLocation } from "@/lib/card-url";
 import { Envelope } from "./Envelope";
 import { AsciiBouquet } from "./AsciiBouquet";
-import { Letter } from "./Letter";
+import { BouquetKeepsakes } from "./BouquetKeepsakes";
+import { LetterScroller } from "./LetterScroller";
 import { MusicToggle, useMusicPlayer } from "./MusicPlayer";
 
 type Phase = "sealed" | "opening" | "open";
@@ -17,6 +18,7 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   const [card, setCard] = useState<CardConfig>(initialCard);
   const [phase, setPhase] = useState<Phase>("sealed");
   const [scrollProgress, setScrollProgress] = useState(0);
+  const openTimer = useRef<number | undefined>(undefined);
   const musicSrc = getMusicSrc(card.music);
   const { play, toggle, muted } = useMusicPlayer(musicSrc);
   const theme = FLOWERS[card.flower];
@@ -55,15 +57,21 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
     };
   }, [phase]);
 
+  useEffect(() => {
+    return () => window.clearTimeout(openTimer.current);
+  }, []);
+
   const handleOpen = useCallback(() => {
     if (phase !== "sealed") return;
     setPhase("opening");
     // Must be called synchronously in the click handler for autoplay policies.
     play();
-    window.setTimeout(() => setPhase("open"), 1080);
+    window.clearTimeout(openTimer.current);
+    openTimer.current = window.setTimeout(() => setPhase("open"), 1420);
   }, [phase, play]);
 
   const handleReset = useCallback(() => {
+    window.clearTimeout(openTimer.current);
     setPhase("sealed");
     setScrollProgress(0);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -94,6 +102,7 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
           <Envelope
             stamp={card.stamp}
             accent={accent}
+            heartColors={[accent, theme.accent, "#fff2e2"]}
             opening={phase === "opening"}
             onOpen={handleOpen}
           />
@@ -101,15 +110,14 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
       ) : (
         <>
           <section className="scene-stage" aria-label={`${theme.label} bouquet`}>
-            <AsciiBouquet flower={card.flower} blooming />
+            <AsciiBouquet flower={card.flower} images={card.images} blooming />
             <p className="scroll-cue" aria-hidden="true">
               Scroll for the letter
               <span>↓</span>
             </p>
           </section>
-          <section className="scene-letter-slot" aria-label="Letter">
-            <Letter letter={card.letter} accent={accent} />
-          </section>
+          <LetterScroller letter={card.letter} accent={accent} />
+          <BouquetKeepsakes />
           {musicSrc ? (
             <MusicToggle muted={muted} onToggle={toggle} accent={theme.accent} />
           ) : null}
