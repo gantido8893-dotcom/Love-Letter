@@ -1,32 +1,46 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOUQUET_ASCII } from "@/data/bouquets";
 import { FLOWERS, type FlowerId } from "@/lib/card";
 
 type Segment = { text: string; color: string };
+type FlyingHeart = {
+  id: number;
+  x: number;
+  y: number;
+  dx: number;
+  rise: number;
+  size: number;
+  delay: number;
+  duration: number;
+  spin: number;
+  color: string;
+};
 
-const cache = new Map<FlowerId, Segment[][]>();
+const cache = new Map<FlowerId, Segment[][][]>();
 
-function parseBouquet(flower: FlowerId): Segment[][] {
+function parseBouquet(flower: FlowerId): Segment[][][] {
   const cached = cache.get(flower);
   if (cached) return cached;
 
   const data = BOUQUET_ASCII[flower];
-  const rows: Segment[][] = data.rows.map((row) =>
-    row
-      .split(";")
-      .filter(Boolean)
-      .map((chunk) => {
-        const sep = chunk.indexOf(":");
-        return {
-          color: chunk.slice(0, sep),
-          text: chunk.slice(sep + 1),
-        };
-      })
+  const layers = data.layers.map((layer) =>
+    layer.map((row) =>
+      row
+        .split(";")
+        .filter(Boolean)
+        .map((chunk) => {
+          const sep = chunk.indexOf(":");
+          return {
+            color: chunk.slice(0, sep),
+            text: chunk.slice(sep + 1),
+          };
+        })
+    )
   );
-  cache.set(flower, rows);
-  return rows;
+  cache.set(flower, layers);
+  return layers;
 }
 
 export function AsciiBouquet({
@@ -38,33 +52,124 @@ export function AsciiBouquet({
   blooming?: boolean;
   className?: string;
 }) {
-  const rows = useMemo(() => parseBouquet(flower), [flower]);
-  const centerRow = Math.round(rows.length * 0.38);
+  const layers = useMemo(() => parseBouquet(flower), [flower]);
+  const centerRow = Math.round(layers[1].length * 0.38);
   const theme = FLOWERS[flower];
+  const [hearts, setHearts] = useState<FlyingHeart[]>([]);
+  const nextId = useRef(0);
+  const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timers.current.forEach((t) => window.clearTimeout(t));
+      timers.current = [];
+    };
+  }, []);
+
+  const releaseHearts = useCallback(() => {
+    if (!blooming) return;
+    const count = 16;
+    const batch: FlyingHeart[] = Array.from({ length: count }, () => ({
+      id: ++nextId.current,
+      x: 22 + Math.random() * 56,
+      y: 18 + Math.random() * 38,
+      dx: (Math.random() - 0.5) * 100,
+      rise: 190 + Math.random() * 170,
+      size: 10 + Math.random() * 13,
+      delay: Math.random() * 0.4,
+      duration: 1.9 + Math.random() * 1.1,
+      spin: (Math.random() - 0.5) * 50,
+      color:
+        Math.random() < 0.28
+          ? "#fff2e2"
+          : Math.random() < 0.5
+            ? theme.accent
+            : theme.swatch,
+    }));
+
+    setHearts((prev) => [...prev, ...batch]);
+    const maxMs = Math.max(...batch.map((h) => (h.delay + h.duration) * 1000)) + 120;
+    const timer = window.setTimeout(() => {
+      const ids = new Set(batch.map((h) => h.id));
+      setHearts((prev) => prev.filter((h) => !ids.has(h.id)));
+      timers.current = timers.current.filter((t) => t !== timer);
+    }, maxMs);
+    timers.current.push(timer);
+  }, [blooming, theme.accent, theme.swatch]);
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      releaseHearts();
+    }
+  };
 
   return (
-    <div className={`ascii-bouquet ${blooming ? "is-blooming" : ""} ${className}`}>
+    <div
+      className={`ascii-bouquet ${blooming ? "is-blooming" : ""} ${className}`}
+      role={blooming ? "button" : undefined}
+      tabIndex={blooming ? 0 : undefined}
+      aria-label={
+        blooming
+          ? `Bouquet of ${theme.label.toLowerCase()} — tap to release hearts`
+          : undefined
+      }
+      title={blooming ? "Tap the flowers for hearts" : undefined}
+      onClick={blooming ? releaseHearts : undefined}
+      onKeyDown={blooming ? onKeyDown : undefined}
+    >
       <span className="sr-only">
         An illustrated bouquet of {theme.label.toLowerCase()} rendered in shaded
         ASCII digits
       </span>
-      <pre className="ascii-art" aria-hidden="true">
-        {rows.map((segments, y) => (
-          <span
-            key={y}
-            className="ascii-row"
-            style={{
-              animationDelay: `${Math.abs(y - centerRow) * 14}ms`,
-            }}
-          >
-            {segments.map((seg, i) => (
-              <span key={i} style={{ color: seg.color || "transparent" }}>
-                {seg.text}
-              </span>
-            ))}
+      <span className="bouquet-shadow" aria-hidden="true" />
+      <span className="bouquet-depth" aria-hidden="true">
+        {layers.map((layer, p) => (
+          <span key={p} className={`ascii-plane ascii-plane-${p}`}>
+            <pre className="ascii-art">
+              {layer.map((segments, y) => (
+                <span
+                  key={y}
+                  className="ascii-row"
+                  style={{
+                    animationDelay: `${Math.abs(y - centerRow) * 14}ms`,
+                  }}
+                >
+                  {segments.map((seg, i) => (
+                    <span key={i} style={{ color: seg.color || "transparent" }}>
+                      {seg.text}
+                    </span>
+                  ))}
+                </span>
+              ))}
+            </pre>
           </span>
         ))}
-      </pre>
+      </span>
+      <span className="hearts-layer" aria-hidden="true">
+        {hearts.map((h) => (
+          <span
+            key={h.id}
+            className="flying-heart"
+            style={{
+              left: `${h.x}%`,
+              top: `${h.y}%`,
+              width: h.size,
+              height: h.size,
+              color: h.color,
+              animationDelay: `${h.delay}s`,
+              animationDuration: `${h.duration}s`,
+              ["--dx" as string]: `${h.dx}px`,
+              ["--rise" as string]: `${h.rise}px`,
+              ["--spin" as string]: `${h.spin}deg`,
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35Z" />
+            </svg>
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
