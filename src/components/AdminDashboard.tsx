@@ -25,8 +25,17 @@ import { SharePanel } from "./SharePanel";
 
 const DRAFT_KEY = "heart-envelope-draft";
 
+const SECTIONS = [
+  { id: "flowers", num: "01", label: "Flowers" },
+  { id: "stamp", num: "02", label: "Stamp" },
+  { id: "letter", num: "03", label: "Letter" },
+  { id: "music", num: "04", label: "Music" },
+  { id: "share", num: "05", label: "Share" },
+] as const;
+
 export function AdminDashboard() {
   const [card, setCard] = useState<CardConfig>(DEFAULT_CARD);
+  const [activeSection, setActiveSection] = useState<string>("flowers");
   const [hydrated, setHydrated] = useState(false);
   const [urlDraft, setUrlDraft] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -98,23 +107,52 @@ export function AdminDashboard() {
 
   return (
     <div className="admin-shell">
-      <header className="admin-header">
-        <div>
-          <p className="admin-eyebrow">Envelope Studio</p>
-          <h1>Compose something lovely</h1>
-          <p className="admin-subtitle">
-            Choose the flowers, write your note, pick a stamp and a song — then
-            send a link they can open.
-          </p>
+      <header className="admin-topbar">
+        <div className="admin-brand">
+          <span className="admin-brand-mark" aria-hidden="true">♥</span>
+          <span className="admin-brand-name">Envelope Studio</span>
+          <span className="admin-breadcrumb">/ compose</span>
         </div>
-        <Link href="/" className="btn btn-ghost">
-          View recipient page
-        </Link>
+        <div className="admin-topbar-actions">
+          <Link href="/" className="btn btn-ghost btn-small">
+            Recipient view
+          </Link>
+          <a href={previewUrl} target="_blank" rel="noreferrer" className="btn btn-primary btn-small">
+            Open preview ↗
+          </a>
+        </div>
       </header>
 
-      <div className="admin-grid">
-        <div className="admin-controls">
-          <section className="admin-card">
+      <div className="admin-workspace">
+        <nav className="admin-sidebar" aria-label="Composer sections">
+          <p className="admin-sidebar-label">Composer</p>
+          <div className="admin-sidebar-nav">
+            {SECTIONS.map((s) => (
+              <a
+                key={s.id}
+                href={`#${s.id}`}
+                className={`admin-nav-item ${activeSection === s.id ? "is-active" : ""}`}
+                onClick={() => setActiveSection(s.id)}
+              >
+                <span className="admin-nav-num">{s.num}</span>
+                <span>{s.label}</span>
+              </a>
+            ))}
+          </div>
+        </nav>
+
+        <div className="admin-main">
+          <div className="admin-intro">
+            <p className="admin-eyebrow">New envelope</p>
+            <h1>Compose something lovely</h1>
+            <p className="admin-subtitle">
+              Choose the flowers, write your note, pick a stamp and a song — then
+              send a link they can open.
+            </p>
+          </div>
+
+          <div className="admin-controls">
+          <section id="flowers" className="admin-card">
             <div className="admin-section-head">
               <span className="step-num">01</span>
               <div>
@@ -145,7 +183,7 @@ export function AdminDashboard() {
             </div>
           </section>
 
-          <section className="admin-card">
+          <section id="stamp" className="admin-card">
             <div className="admin-section-head">
               <span className="step-num">02</span>
               <div>
@@ -168,7 +206,7 @@ export function AdminDashboard() {
             </div>
           </section>
 
-          <section className="admin-card">
+          <section id="letter" className="admin-card">
             <div className="admin-section-head">
               <span className="step-num">03</span>
               <div>
@@ -220,7 +258,7 @@ export function AdminDashboard() {
             </label>
           </section>
 
-          <section className="admin-card">
+          <section id="music" className="admin-card">
             <div className="admin-section-head">
               <span className="step-num">04</span>
               <div>
@@ -338,7 +376,7 @@ export function AdminDashboard() {
             {uploadNotice ? <p className="field-hint">{uploadNotice}</p> : null}
           </section>
 
-          <section className="admin-card">
+          <section id="share" className="admin-card">
             <div className="admin-section-head">
               <span className="step-num">05</span>
               <div>
@@ -354,15 +392,17 @@ export function AdminDashboard() {
             ) : null}
             <SharePanel card={card} />
           </section>
+          </div>
         </div>
 
         <aside className="admin-preview-col">
           <div className="admin-preview-sticky">
             <div className="preview-heading">
-              <h2>Live preview</h2>
-              <a href={previewUrl} target="_blank" rel="noreferrer" className="btn btn-small">
-                Open full experience ↗
-              </a>
+              <div>
+                <h2>Live preview</h2>
+                <p className="preview-subtitle">{FLOWERS[card.flower].label} · {STAMPS.find((s) => s.id === card.stamp)?.label}</p>
+              </div>
+              <span className="preview-badge">Draft</span>
             </div>
             <div
               className="preview-frame"
