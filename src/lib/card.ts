@@ -23,6 +23,13 @@ export type MusicConfig = {
   label?: string;
 };
 
+export type PolaroidImage = {
+  url: string;
+  caption?: string;
+};
+
+export const MAX_IMAGES = 4;
+
 export type LetterConfig = {
   to: string;
   body: string;
@@ -35,6 +42,7 @@ export type CardConfig = {
   stamp: StampId;
   letter: LetterConfig;
   music: MusicConfig;
+  images?: PolaroidImage[];
 };
 
 export type FlowerTheme = {
@@ -140,6 +148,7 @@ export const DEFAULT_CARD: CardConfig = {
     kind: "preset",
     value: "moonlit-piano",
   },
+  images: [],
 };
 
 export function getMusicSrc(music: MusicConfig): string | null {
@@ -166,12 +175,29 @@ export function isSafeAudioUrl(value: string): boolean {
   }
 }
 
+/** Allow http(s) URLs, same-session blob previews, and raster image data URLs. */
+export function isSafeImageUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("blob:")) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 65000;
+  }
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 /** Blob URLs exist only in one browser tab, so strip them from shared links. */
 export function forShareCard(card: CardConfig): CardConfig {
-  if (card.music.value.startsWith("blob:")) {
-    return { ...card, music: { kind: "none", value: "" } };
-  }
-  return card;
+  const nextMusic = card.music.value.startsWith("blob:")
+    ? { kind: "none" as const, value: "" }
+    : card.music;
+  const nextImages = (card.images ?? []).filter((img) => !img.url.startsWith("blob:"));
+  return { ...card, music: nextMusic, images: nextImages };
 }
 
 const clampText = (v: unknown, max: number) =>
@@ -210,6 +236,20 @@ export function sanitizeCard(raw: unknown): CardConfig {
     }
   }
 
+  const imagesRaw = Array.isArray(obj.images) ? obj.images : [];
+  const images: PolaroidImage[] = [];
+  for (const item of imagesRaw) {
+    if (images.length >= MAX_IMAGES) break;
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.url !== "string" || !isSafeImageUrl(rec.url)) continue;
+    const caption = clampText(rec.caption, 40).trim();
+    images.push({
+      url: rec.url.trim(),
+      ...(caption ? { caption } : {}),
+    });
+  }
+
   return {
     flower,
     stamp,
@@ -220,5 +260,6 @@ export function sanitizeCard(raw: unknown): CardConfig {
       date: clampText(letter.date, 60),
     },
     music,
+    images,
   };
 }
