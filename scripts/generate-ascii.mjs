@@ -2,9 +2,12 @@
  * Generates shaded ASCII-digit bouquets from procedural geometry.
  * Run: node scripts/generate-ascii.mjs
  *
- * Each cell gets a luminance (mapped to the digit ramp " .123456789") and a
- * quantized palette color derived from directional lighting. Output is written
- * to src/data/bouquets.ts as compact run-length encoded rows.
+ * Each cell gets a luminance (mapped to the digit ramp " .123456789"), a
+ * quantized palette color from directional lighting, and a continuous 3D depth
+ * value across a rounded cone and domed floral canopy. Cells are placed into
+ * twelve tightly spaced 3D depth slices with slope-bridging on steep curves so
+ * rotating the bouquet reads as a genuinely rounded 3D form.
+ * Output is written to src/data/bouquets.ts as compact run-length encoded rows.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -98,16 +101,24 @@ function createBuffer() {
   const size = W * H;
   return {
     lum: new Float32Array(size),
+    depth: new Float32Array(size),
     layer: new Int16Array(size).fill(-1),
     color: new Array(size).fill(""),
   };
+}
+
+function darken(hex, factor) {
+  const r = Math.round(parseInt(hex.slice(1, 3), 16) * factor);
+  const g = Math.round(parseInt(hex.slice(3, 5), 16) * factor);
+  const b = Math.round(parseInt(hex.slice(5, 7), 16) * factor);
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
 // Floral geometry is always kept beneath the paper layers; lifted only while
 // painting the wrapper and ribbon.
 let layerCap = 3;
 
-function paint(buf, px, py, lum, color, layer) {
+function paint(buf, px, py, lum, color, layer, depth) {
   const col = Math.floor(px / CELL_W);
   const row = Math.floor(py);
   if (col < 0 || col >= W || row < 0 || row >= H) return;
@@ -119,6 +130,7 @@ function paint(buf, px, py, lum, color, layer) {
   buf.lum[i] = clamp(lum);
   buf.layer[i] = paintLayer;
   buf.color[i] = color;
+  buf.depth[i] = depth ?? clamp(0.06 + paintLayer * 0.1);
 }
 
 function paintEllipse(buf, cx, cy, rx, ry, angle, palette, layer, opts = {}) {
@@ -170,7 +182,14 @@ function paintEllipse(buf, cx, cy, rx, ry, angle, palette, layer, opts = {}) {
       if (vein) light += vein * Math.cos(v * 1.4) * (1 - q);
       light = clamp(light);
       const stop = SHADE_STEPS[Math.min(SHADE_STEPS.length - 1, Math.floor(light * SHADE_STEPS.length))];
-      paint(buf, px, py, light * edge * intensity, shade(palette, stop), layer);
+      const rBouquet = Math.hypot((px - PHYS_W / 2) / 18, (py - 34) / 22);
+      const dome = Math.max(0, 1 - rBouquet * rBouquet * 0.68);
+      const depth = clamp(
+        0.16 + layer * 0.055 + nz * 0.16 + dome * 0.19 + (opts.depthBias ?? 0),
+        0.12,
+        0.98
+      );
+      paint(buf, px, py, light * edge * intensity, shade(palette, stop), layer, depth);
     }
   }
 }
@@ -196,6 +215,7 @@ function paintCurve(buf, x0, y0, cx, cy, x1, y1, width, palette, layer, opts = {
     paintEllipse(buf, px, py, w, w, 0, palette, layer, {
       intensity: opts.intensity ?? 0.95,
       shadeBoost: opts.shadeBoost ?? 0.05,
+      depthBias: opts.depthBias ?? 0.04,
     });
   }
 }
@@ -223,12 +243,13 @@ function clipFloral(buf, tieX, tieY) {
         buf.lum[i] = 0;
         buf.layer[i] = -1;
         buf.color[i] = "";
+        buf.depth[i] = 0;
       }
     }
   }
 }
 
-function wrapPaper(buf, px, py, tieX, tieY, halfW, layer, boost = 0) {
+function wrapPaper(buf, px, py, tieX, tieY, halfW, layer, boost = 0, depth = 0.88) {
   const u = (px - tieX) / halfW;
   if (Math.abs(u) > 1) return;
   const t = clamp((py - WRAP_TOP) / (WRAP_BOTTOM - WRAP_TOP));
@@ -240,12 +261,22 @@ function wrapPaper(buf, px, py, tieX, tieY, halfW, layer, boost = 0) {
   const highlight = 0.1 * Math.exp(-(((u + 0.34) / 0.13) ** 2));
   const light = clamp(0.5 - 0.15 * u + fold + crease + highlight - 0.09 * t + boost);
   const stop = SHADE_STEPS[Math.min(SHADE_STEPS.length - 1, Math.floor(light * SHADE_STEPS.length))];
-  paint(buf, px, py, light * edge, shade(WRAP, stop), layer);
+  paint(buf, px, py, light * edge, shade(WRAP, stop), layer, depth);
+}
+
+function coneBackDepth(u) {
+  const uWall = Math.min(1, Math.abs(u) / 0.92);
+  return clamp(0.46 - 0.42 * Math.sqrt(Math.max(0, 1 - uWall * uWall)), 0.04, 0.46);
+}
+
+function coneFrontDepth(u) {
+  const uWall = Math.min(1, Math.abs(u) / 0.92);
+  return clamp(0.46 + 0.44 * Math.sqrt(Math.max(0, 1 - uWall * uWall)), 0.46, 0.9);
 }
 
 function drawBackWrap(buf, tieX, tieY, rng) {
-  // Full-height sheet behind the blooms so the bouquet is held in paper from
-  // top to tip, with the front left open.
+  // Full-height rounded back half of the paper cone: curves smoothly forward
+  // from the back center (0.04) around both sides to meet the front cone seam (0.46).
   for (let row = WRAP_TOP; row <= WRAP_BOTTOM; row++) {
     const halfW = wrapHalfWidth(row + 0.5, tieY);
     for (let col = 0; col < W; col++) {
@@ -256,7 +287,7 @@ function drawBackWrap(buf, tieX, tieY, rng) {
       const horizontalCrease = row % 17 === 0 ? -0.06 : 0;
       const u = (px - tieX) / halfW;
       const pleats = 0.07 * Math.sin(u * 9 + (row - WRAP_TOP) * 0.06);
-      wrapPaper(buf, px, py, tieX, tieY, halfW, 0, -0.14 + pleats + grain + horizontalCrease);
+      wrapPaper(buf, px, py, tieX, tieY, halfW, 0, -0.14 + pleats + grain + horizontalCrease, coneBackDepth(u));
     }
   }
 }
@@ -271,6 +302,11 @@ function drawFoliage(buf, rng, tieX, tieY, spread = 1) {
     [1, 70, 10, 4.2, -0.1],
     [-1, 57, 9, 3.6, -2.3],
     [1, 57, 9, 3.6, -0.85],
+    [0, 56, 15, 5.2, -1.57],
+    [-1, 54, 13, 4.6, -2.02],
+    [1, 54, 13, 4.6, -1.12],
+    [-1, 47, 10, 4.0, -2.38],
+    [1, 47, 10, 4.0, -0.76],
     [-1, 74, 8, 3.2, 2.6],
     [1, 74, 8, 3.2, 0.5],
   ];
@@ -352,7 +388,7 @@ function drawFiller(buf, rng, tieX, tieY) {
       const bx = mt * mt * startX + 2 * mt * t * midX + t * t * endX + (rng() - 0.5) * 3.2;
       const by = mt * mt * startY + 2 * mt * t * midY + t * t * endY + (rng() - 0.5) * 2.4;
       const r = 0.62 + rng() * 0.4;
-      const layer = 3 + (i % 2);
+      const layer = 2 + (i % 2);
       for (let k = 0; k < 5; k++) {
         const a = (k / 5) * Math.PI * 2 + rng() * 0.3;
         paintEllipse(
@@ -375,8 +411,8 @@ function drawFiller(buf, rng, tieX, tieY) {
 }
 
 function drawWrapper(buf, tieX, tieY, rng) {
-  // Tall open-front side flaps: they run from the top of the bouquet down to
-  // the collar, framing the flowers while leaving the center fully visible.
+  // Tall open-front side flaps: they curl smoothly forward from the cone's
+  // rounded side seam (0.46) toward the rolled inner edge (0.68).
   for (let row = WRAP_TOP; row <= WRAP_COLLAR; row++) {
     const halfW = wrapHalfWidth(row + 0.5, tieY);
     const t = clamp((row - WRAP_TOP) / (WRAP_COLLAR - WRAP_TOP));
@@ -388,22 +424,25 @@ function drawWrapper(buf, tieX, tieY, rng) {
         const offset = (px - tieX) * side;
         if (offset < inner || offset > halfW) continue;
         const py = row + 0.5;
-        const depth = (offset - inner) / flapW;
-        const edge = smoothstep(0, 0.14, depth) * smoothstep(1, 0.88, depth);
+        const flapFrac = (offset - inner) / flapW;
+        const edge = smoothstep(0, 0.14, flapFrac) * smoothstep(1, 0.88, flapFrac);
+        const flapDepth = 0.46 + 0.22 * (1 - flapFrac);
         const light = clamp(
-          0.52 - 0.14 * side + 0.14 * depth + 0.06 * Math.cos(depth * Math.PI * 2) + (rng() - 0.5) * 0.025
+          0.52 - 0.14 * side + 0.14 * flapFrac + 0.06 * Math.cos(flapFrac * Math.PI * 2) + (rng() - 0.5) * 0.025
         );
         const stop = SHADE_STEPS[Math.min(SHADE_STEPS.length - 1, Math.floor(light * SHADE_STEPS.length))];
-        paint(buf, px, py, light * edge, shade(WRAP, stop), 4);
+        paint(buf, px, py, light * edge, shade(WRAP, stop), 8, flapDepth);
         // Rolled inner edge of the open paper sleeve.
-        if (depth < 0.2) {
-          paint(buf, px, py, 0.72 * smoothstep(0, 0.1, depth), shade(WRAP, 0.92), 5);
+        if (flapFrac < 0.2) {
+          paint(buf, px, py, 0.72 * smoothstep(0, 0.1, flapFrac), shade(WRAP, 0.92), 9, flapDepth + 0.02);
+        } else if (flapFrac < 0.34) {
+          paint(buf, px, py, 0.42 * smoothstep(0.2, 0.3, flapFrac), darken(shade(WRAP, 0.35), 0.55), 9, flapDepth - 0.01);
         }
       }
     }
   }
 
-  // Front cone from the collar down to the cinched, pointed base.
+  // Rounded front cone from the collar down to the cinched, pointed base.
   for (let row = WRAP_COLLAR; row <= WRAP_BOTTOM; row++) {
     const halfW = wrapHalfWidth(row + 0.5, tieY);
     const t = clamp((row - WRAP_COLLAR) / (WRAP_BOTTOM - WRAP_COLLAR));
@@ -417,30 +456,44 @@ function drawWrapper(buf, tieX, tieY, rng) {
       const collarY = WRAP_COLLAR + 2.2 * (1 - Math.abs(u));
       if (py < collarY) continue;
       const rim = py < collarY + 1.3 ? 0.16 : 0;
-      wrapPaper(buf, px, py, tieX, tieY, halfW, 4, 0.04 + rim - 0.06 * t + (rng() - 0.5) * 0.025);
+      wrapPaper(
+        buf,
+        px,
+        py,
+        tieX,
+        tieY,
+        halfW,
+        8,
+        0.04 + rim - 0.06 * t + (rng() - 0.5) * 0.025,
+        coneFrontDepth(u)
+      );
     }
   }
 
-  // Folded collar lip where the side flaps meet the front cone.
+  // Folded collar lip following the rounded cone curvature.
   for (let col = 0; col < W; col++) {
     const px = col * CELL_W + CELL_W / 2;
     const halfW = wrapHalfWidth(WRAP_COLLAR + 0.5, tieY);
     const u = (px - tieX) / halfW;
     if (Math.abs(u) > 1) continue;
     const y = WRAP_COLLAR + 2.2 * (1 - Math.abs(u));
+    const lipDepth = clamp(coneFrontDepth(u) + 0.02);
     const light = clamp(0.66 - 0.12 * u + 0.08 * Math.cos(u * 3));
-    paint(buf, px, y, light * smoothstep(1, 0.9, Math.abs(u)), shade(WRAP, 0.94), 5);
-    paint(buf, px, y + 1, light * 0.82 * smoothstep(1, 0.9, Math.abs(u)), shade(WRAP, 0.58), 5);
+    paint(buf, px, y, light * smoothstep(1, 0.9, Math.abs(u)), shade(WRAP, 0.94), 9, lipDepth);
+    paint(buf, px, y + 1, light * 0.82 * smoothstep(1, 0.9, Math.abs(u)), shade(WRAP, 0.58), 9, lipDepth - 0.01);
   }
 }
 
 function drawRibbon(buf, tieX, tieY) {
-  // Band cinched around the wrapped cone.
+  // Band cinched around the rounded cone.
   const waistHalfW = 5.6;
+  const coneWaistW = wrapHalfWidth(tieY, tieY);
   for (let col = 0; col < W; col++) {
     const px = col * CELL_W + CELL_W / 2;
     const u = (px - tieX) / waistHalfW;
     if (Math.abs(u) > 1) continue;
+    const uCone = clamp((px - tieX) / coneWaistW, -1, 1);
+    const bandDepth = clamp(coneFrontDepth(uCone) + 0.03);
     for (const dy of [-0.7, 0.3, 1.3]) {
       const light = clamp(0.6 - 0.18 * u + (dy < 0 ? 0.1 : -0.04));
       paint(
@@ -449,24 +502,31 @@ function drawRibbon(buf, tieX, tieY) {
         tieY + dy,
         light * smoothstep(1, 0.82, Math.abs(u)),
         shade(RIBBON, light),
-        5
+        9,
+        bandDepth
       );
     }
   }
-  // Loops
-  paintEllipse(buf, tieX - 5.2, tieY - 2.6, 5.0, 2.8, -0.42, RIBBON, 5);
-  paintEllipse(buf, tieX - 5.2, tieY - 2.6, 2.7, 1.3, -0.42, FOLIAGE, 4, {
+  // Loops curve slightly backward away from the center knot.
+  paintEllipse(buf, tieX - 5.2, tieY - 2.6, 5.0, 2.8, -0.42, RIBBON, 9, { depthBias: 0.22 });
+  paintEllipse(buf, tieX - 5.2, tieY - 2.6, 2.7, 1.3, -0.42, FOLIAGE, 8, {
     intensity: 0.01,
+    depthBias: 0.22,
   });
-  paintEllipse(buf, tieX + 5.2, tieY - 2.6, 5.0, 2.8, 0.42, RIBBON, 5);
-  paintEllipse(buf, tieX + 5.2, tieY - 2.6, 2.7, 1.3, 0.42, FOLIAGE, 4, {
+  paintEllipse(buf, tieX + 5.2, tieY - 2.6, 5.0, 2.8, 0.42, RIBBON, 9, { depthBias: 0.22 });
+  paintEllipse(buf, tieX + 5.2, tieY - 2.6, 2.7, 1.3, 0.42, FOLIAGE, 8, {
     intensity: 0.01,
+    depthBias: 0.22,
   });
-  // Tails drape over the paper cone
-  paintCurve(buf, tieX - 1.2, tieY + 1, tieX - 3.8, tieY + 5, tieX - 5.2, tieY + 9, 1.25, RIBBON, 6);
-  paintCurve(buf, tieX + 1.2, tieY + 1, tieX + 3.4, tieY + 5, tieX + 4.6, tieY + 9, 1.25, RIBBON, 6);
-  // Knot
-  paintEllipse(buf, tieX, tieY, 2.2, 1.9, 0, RIBBON, 7, { shadeBoost: 0.12 });
+  // Tails drape over the rounded paper cone
+  paintCurve(buf, tieX - 1.2, tieY + 1, tieX - 3.8, tieY + 5, tieX - 5.2, tieY + 9, 1.25, RIBBON, 10, {
+    depthBias: 0.24,
+  });
+  paintCurve(buf, tieX + 1.2, tieY + 1, tieX + 3.4, tieY + 5, tieX + 4.6, tieY + 9, 1.25, RIBBON, 10, {
+    depthBias: 0.24,
+  });
+  // Knot sits proudest in front
+  paintEllipse(buf, tieX, tieY, 2.2, 1.9, 0, RIBBON, 11, { shadeBoost: 0.12, depthBias: 0.3 });
 }
 
 function drawRose(buf, cx, cy, r, rng) {
@@ -616,14 +676,15 @@ function drawSunflower(buf, cx, cy, r, rng) {
 }
 
 function generateBouquet(flower, seed) {
-  layerCap = 3;
+  layerCap = 7;
   const rng = mulberry32(seed);
+  const backBuf = createBuffer();
   const buf = createBuffer();
   const tieX = PHYS_W / 2;
   const tieY = 75;
   let blooms = [];
 
-  drawBackWrap(buf, tieX, tieY, rng);
+  drawBackWrap(backBuf, tieX, tieY, rng);
   drawFoliage(buf, rng, tieX, tieY, flower === "lilies" ? 1.22 : 1);
 
   if (flower === "roses") {
@@ -686,10 +747,10 @@ function generateBouquet(flower, seed) {
     paintPetal(buf, 41.0, 22, 5.2, 1.5, -1.9, PALETTES.lilies, 3, { shadeBoost: 0.05 });
   } else if (flower === "sunflowers") {
     blooms = [
-      { x: 25.2, y: 25, r: 8.6 },
-      { x: 13.2, y: 38, r: 7.4 },
-      { x: 37.2, y: 37, r: 7.6 },
-      { x: 25.2, y: 50, r: 6.0 },
+      { x: 25.2, y: 24, r: 9.2 },
+      { x: 14.2, y: 36, r: 8.2 },
+      { x: 36.2, y: 36, r: 8.2 },
+      { x: 25.2, y: 47, r: 7.0 },
     ];
     drawStems(buf, blooms, tieX, tieY);
     for (const b of blooms) drawSunflower(buf, b.x, b.y, b.r, rng);
@@ -701,25 +762,97 @@ function generateBouquet(flower, seed) {
   drawWrapper(buf, tieX, tieY, rng);
   drawRibbon(buf, tieX, tieY);
 
-  // Split painted cells into three depth planes (back foliage, mid blooms,
-  // front petals/centers) so the browser can render them in 3D space.
-  const planeOf = (layer) => (layer <= 1 ? 0 : layer <= 3 ? 1 : 2);
-  const layers = [[], [], []];
+  // Split painted cells into twelve tightly spaced 3D depth slices so the
+  // rounded cone and domed flowers curve smoothly in Z without a blocky slab look.
+  // Steeply sloped columns bridge across intermediate slices so curved walls stay solid.
+  const PLANES = 12;
+  const planeOf = (depth) => Math.min(PLANES - 1, Math.max(0, Math.floor(depth * PLANES)));
+
+  const face = Array.from({ length: PLANES }, () => ({
+    lum: new Float32Array(W * H),
+    color: new Array(W * H).fill(""),
+    front: new Uint8Array(W * H),
+  }));
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (buf.layer[i] < 0 || buf.lum[i] < 0.03) continue;
+      const frontP = planeOf(buf.depth[i]);
+      face[frontP].lum[i] = buf.lum[i];
+      face[frontP].color[i] = buf.color[i];
+      face[frontP].front[i] = 1;
+
+      // Bridge steep depth slopes between neighboring pixels of the same surface.
+      let bridgeTo = frontP;
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (buf.layer[ni] < 0 || buf.lum[ni] < 0.03) continue;
+        const np = planeOf(buf.depth[ni]);
+        if (np < frontP && frontP - np <= 4) {
+          bridgeTo = Math.min(bridgeTo, np + 1);
+        }
+      }
+      for (let bp = frontP - 1; bp >= bridgeTo; bp--) {
+        if (face[bp].front[i]) continue;
+        const backLum = buf.lum[i] * 0.78;
+        if (backLum > face[bp].lum[i]) {
+          face[bp].lum[i] = backLum;
+          face[bp].color[i] = darken(buf.color[i], 0.68);
+        }
+      }
+    }
+  }
+
+  // Composite the curved back-wrap cone shell into the depth slices so its
+  // left and right sides curve smoothly from plane 0 to plane 5 (meeting the front cone).
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (backBuf.layer[i] < 0 || backBuf.lum[i] < 0.03) continue;
+      const coneP = planeOf(backBuf.depth[i]);
+      let minNeighborP = coneP;
+      for (const nx of [x - 1, x + 1]) {
+        if (nx < 0 || nx >= W) continue;
+        const ni = y * W + nx;
+        if (backBuf.layer[ni] >= 0 && backBuf.lum[ni] >= 0.03) {
+          minNeighborP = Math.min(minNeighborP, planeOf(backBuf.depth[ni]));
+        }
+      }
+      const startP = Math.max(0, Math.min(coneP, minNeighborP));
+      for (let p = coneP; p >= startP; p--) {
+        if (face[p].lum[i] >= 0.03) continue;
+        const isWall = p < coneP;
+        face[p].lum[i] = isWall ? backBuf.lum[i] * 0.74 : backBuf.lum[i];
+        face[p].color[i] = isWall ? darken(backBuf.color[i], 0.65) : backBuf.color[i];
+      }
+    }
+  }
+
+  const layers = Array.from({ length: PLANES }, () => []);
   const plain = [];
   for (let y = 0; y < H; y++) {
     let plainRow = "";
-    for (let p = 0; p < 3; p++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const bl = buf.layer[i] >= 0 ? buf.lum[i] : 0;
+      plainRow += RAMP[Math.min(RAMP.length - 1, Math.round(bl * (RAMP.length - 1)))];
+    }
+    plain.push(plainRow);
+
+    for (let p = 0; p < PLANES; p++) {
+      const f = face[p];
       let segments = "";
       let lastColor = null;
       let text = "";
       for (let x = 0; x < W; x++) {
         const i = y * W + x;
-        const l = buf.lum[i];
-        const ch = RAMP[Math.min(RAMP.length - 1, Math.round(l * (RAMP.length - 1)))];
-        if (p === 0) plainRow += ch;
-        const active = buf.layer[i] >= 0 && planeOf(buf.layer[i]) === p && l >= 0.03;
-        const color = active ? buf.color[i] : "";
-        const glyph = active ? ch : " ";
+        const l = f.lum[i];
+        const color = l >= 0.03 ? f.color[i] : "";
+        const glyph = l >= 0.03 ? RAMP[Math.min(RAMP.length - 1, Math.round(l * (RAMP.length - 1)))] : " ";
         if (color !== lastColor) {
           if (text) segments += `${lastColor}:${text};`;
           lastColor = color;
@@ -731,7 +864,6 @@ function generateBouquet(flower, seed) {
       if (text) segments += `${lastColor}:${text};`;
       layers[p].push(segments);
     }
-    plain.push(plainRow);
   }
   return { layers, plain };
 }
@@ -747,11 +879,12 @@ for (const [flower, seed] of [
 }
 
 const ts = `// Generated by scripts/generate-ascii.mjs — do not edit by hand.
-// Three depth layers, each run-length encoded as "<hex color>:<digit chars>;...".
+// Twelve depth slices, each run-length encoded as "<hex color>:<digit chars>;..."
+// (an empty color before the colon represents transparent spacing).
 export type AsciiBouquet = {
   width: number;
   height: number;
-  layers: [string[], string[], string[]];
+  layers: string[][];
 };
 
 export const BOUQUET_ASCII: Record<"roses" | "lilacs" | "lilies" | "sunflowers", AsciiBouquet> = {
