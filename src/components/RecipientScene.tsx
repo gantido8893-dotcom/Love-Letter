@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { FLOWERS, getMusicSrc, type CardConfig } from "@/lib/card";
-import { readCardFromLocation } from "@/lib/card-url";
+import { getShortIdFromLocation, readCardFromLocation } from "@/lib/card-url";
+import { loadShortCard } from "@/lib/supabase";
 import { Envelope } from "./Envelope";
 import { AsciiBouquet } from "./AsciiBouquet";
 import { BouquetKeepsakes } from "./BouquetKeepsakes";
@@ -16,6 +17,7 @@ const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   const [card, setCard] = useState<CardConfig>(initialCard);
+  const [loadingShort, setLoadingShort] = useState(false);
   const [phase, setPhase] = useState<Phase>("sealed");
   const [scrollProgress, setScrollProgress] = useState(0);
   const openTimer = useRef<number | undefined>(undefined);
@@ -25,19 +27,34 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   const accent = card.flower === "lilies" ? "#d8c79a" : theme.swatch;
 
   useEffect(() => {
-    queueMicrotask(() => setCard(readCardFromLocation()));
-  }, []);
-
-  useEffect(() => {
-    const onHashChange = () => {
+    let active = true;
+    const syncFromHash = async () => {
+      const shortId = getShortIdFromLocation();
+      if (shortId) {
+        setLoadingShort(true);
+        const loaded = await loadShortCard(shortId);
+        if (!active) return;
+        setCard(loaded ?? initialCard);
+        setLoadingShort(false);
+        return;
+      }
+      setLoadingShort(false);
       setCard(readCardFromLocation());
+    };
+    void syncFromHash();
+
+    const onHashChange = () => {
       setPhase("sealed");
       setScrollProgress(0);
       window.scrollTo({ top: 0 });
+      void syncFromHash();
     };
     window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
+    return () => {
+      active = false;
+      window.removeEventListener("hashchange", onHashChange);
+    };
+  }, [initialCard]);
 
   useEffect(() => {
     if (phase !== "open") return;
@@ -99,13 +116,17 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
 
       {phase !== "open" ? (
         <div className="envelope-stage">
-          <Envelope
-            stamp={card.stamp}
-            accent={accent}
-            heartColors={[accent, theme.accent, "#fff2e2"]}
-            opening={phase === "opening"}
-            onOpen={handleOpen}
-          />
+          {loadingShort ? (
+            <p className="envelope-loading">Opening your keepsake…</p>
+          ) : (
+            <Envelope
+              stamp={card.stamp}
+              accent={accent}
+              heartColors={[accent, theme.accent, "#fff2e2"]}
+              opening={phase === "opening"}
+              onOpen={handleOpen}
+            />
+          )}
         </div>
       ) : (
         <>
