@@ -82,10 +82,10 @@ export function HeartSwarm({
 
   return (
     <div className="heart-swarm" aria-hidden="true">
-      {hearts.map((h) => (
+      {hearts.map((h, idx) => (
         <span
           key={`${triggerId}-${h.id}`}
-          className="swarm-heart"
+          className={`swarm-heart ${idx % 2 === 1 ? "swarm-heart-desktop" : ""}`}
           style={{
             left: `${h.leftPct}%`,
             bottom: `${h.bottomPct}%`,

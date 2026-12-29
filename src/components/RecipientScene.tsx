@@ -20,8 +20,8 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   const [card, setCard] = useState<CardConfig>(initialCard);
   const [loadingShort, setLoadingShort] = useState(false);
   const [phase, setPhase] = useState<Phase>("sealed");
-  const [scrollProgress, setScrollProgress] = useState(0);
   const [swarmTrigger, setSwarmTrigger] = useState(0);
+  const sceneRef = useRef<HTMLElement | null>(null);
   const openTimer = useRef<number | undefined>(undefined);
   const swarmTimer = useRef<number | undefined>(undefined);
   const musicSrc = getMusicSrc(card.music);
@@ -58,7 +58,7 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
 
     const onHashChange = () => {
       setPhase("sealed");
-      setScrollProgress(0);
+      sceneRef.current?.style.setProperty("--p", "0");
       setSwarmTrigger(0);
       window.scrollTo({ top: 0 });
       void syncFromHash();
@@ -71,13 +71,14 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   }, [initialCard]);
 
   useEffect(() => {
-    if (phase !== "open") return;
+    const el = sceneRef.current;
+    if (phase !== "open" || !el) return;
     let raf = 0;
     const onScroll = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const range = Math.max(1, window.innerHeight * 0.72);
-        setScrollProgress(clamp(window.scrollY / range));
+        el.style.setProperty("--p", clamp(window.scrollY / range).toFixed(4));
       });
     };
     onScroll();
@@ -102,7 +103,7 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
     // Must be called synchronously in the click handler for autoplay policies.
     play();
     window.clearTimeout(openTimer.current);
-    openTimer.current = window.setTimeout(() => setPhase("open"), 1420);
+    openTimer.current = window.setTimeout(() => setPhase("open"), 920);
     window.clearTimeout(swarmTimer.current);
     swarmTimer.current = window.setTimeout(() => setSwarmTrigger(0), SWARM_LIFETIME_MS);
   }, [phase, play]);
@@ -112,12 +113,13 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
     window.clearTimeout(swarmTimer.current);
     setSwarmTrigger(0);
     setPhase("sealed");
-    setScrollProgress(0);
+    sceneRef.current?.style.setProperty("--p", "0");
     window.scrollTo({ top: 0, behavior: "instant" });
   }, []);
 
   return (
     <main
+      ref={sceneRef}
       className="recipient-scene"
       data-theme={sceneThemeId}
       style={{
@@ -125,7 +127,7 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
         ["--glow" as string]: isMarvel ? sceneTheme.glow : flowerTheme.glow,
         ["--accent" as string]: isMarvel ? sceneTheme.accent : flowerTheme.accent,
         ["--ink" as string]: flowerTheme.ink,
-        ["--p" as string]: scrollProgress,
+        ["--p" as string]: 0,
       }}
     >
       <div className="scene-vignette" aria-hidden="true" />

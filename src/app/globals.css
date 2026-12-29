@@ -416,7 +416,7 @@ body {
     0 2px 6px rgba(0, 0, 0, 0.35),
     inset 0 0 0 1px rgba(120, 92, 58, 0.14);
   opacity: 0;
-  animation: polaroid-in 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: polaroid-in 0.52s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .ascii-bouquet:not(.is-blooming) .polaroid-card {
@@ -527,7 +527,7 @@ body {
   justify-content: center;
   align-items: center;
   transform-style: preserve-3d;
-  animation: bouquet-orbit 22s ease-in-out 1.4s infinite;
+  animation: bouquet-orbit 22s ease-in-out 0.6s infinite;
 }
 
 .scene-keepsakes {
@@ -543,17 +543,17 @@ body {
   bottom: calc(0.45rem + env(safe-area-inset-bottom));
   filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.58));
   opacity: 0;
-  animation: keepsake-in 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: keepsake-in 0.54s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .keepsake-cluster-left {
   left: 0.75rem;
-  animation-delay: 0.55s;
+  animation-delay: 0.14s;
 }
 
 .keepsake-cluster-right {
   right: 0.75rem;
-  animation-delay: 0.68s;
+  animation-delay: 0.22s;
 }
 
 .ascii-art.keepsake-ascii {
@@ -687,7 +687,7 @@ body {
 .ascii-row {
   display: block;
   opacity: 0;
-  animation: bouquet-row-in 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: bouquet-row-in 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .ascii-bouquet:not(.is-blooming) .ascii-row {
@@ -698,13 +698,76 @@ body {
 @keyframes bouquet-row-in {
   from {
     opacity: 0;
-    transform: scale(0.72) translateY(14px);
-    filter: blur(3px);
+    transform: translate3d(0, 10px, 0) scale(0.88);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bouquet-stage-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Mobile & tablet GPU optimizations: avoid per-row animations, SVG noise, and heavy filters */
+@media (max-width: 899px) {
+  .scene-grain,
+  .letter-grain {
+    display: none;
+  }
+
+  .ascii-bouquet.is-blooming .bouquet-stage {
+    animation: bouquet-stage-in 0.52s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .ascii-row {
+    animation: none;
+    opacity: 1;
+  }
+
+  .ascii-plane-0,
+  .ascii-plane-3,
+  .ascii-plane-6,
+  .ascii-plane-9,
+  .ascii-plane-11,
+  .keepsake-cluster,
+  .envelope-burst-heart,
+  .flying-heart {
+    filter: none;
+  }
+
+  .music-toggle,
+  .scene-replay {
+    backdrop-filter: none;
+    background: rgba(12, 8, 10, 0.78);
+  }
+
+  .swarm-heart-desktop {
+    display: none;
+  }
+
+  .swarm-heart {
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bouquet-depth,
+  .ascii-row,
+  .polaroid-card,
+  .keepsake-cluster,
+  .envelope-hint,
+  .scroll-cue span {
+    animation: none !important;
+    opacity: 1 !important;
   }
 }
 

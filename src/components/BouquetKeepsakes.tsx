@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { BOUQUET_KEEPSAKES, type AsciiKeepsake } from "@/data/keepsakes";
 import type { ThemeId } from "@/lib/card";
 
@@ -52,7 +52,11 @@ function KeepsakeArt({ theme, side }: { theme: ThemeId; side: "left" | "right" }
  * Shaded ASCII-digit keepsake clusters placed in the bottom-left and
  * bottom-right corners of the scene (classic gifts/plushies or Marvel relics/chibis).
  */
-export function BouquetKeepsakes({ theme = "classic" }: { theme?: ThemeId }) {
+export const BouquetKeepsakes = memo(function BouquetKeepsakes({
+  theme = "classic",
+}: {
+  theme?: ThemeId;
+}) {
   return (
     <div className="scene-keepsakes" data-theme={theme} aria-hidden="true">
       <div className="keepsake-cluster keepsake-cluster-left">
@@ -63,4 +67,4 @@ export function BouquetKeepsakes({ theme = "classic" }: { theme?: ThemeId }) {
       </div>
     </div>
   );
-}
+});

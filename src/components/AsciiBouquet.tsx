@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOUQUET_ASCII } from "@/data/bouquets";
 import { FLOWERS, MAX_IMAGES, type FlowerId, type PolaroidImage, type ThemeId } from "@/lib/card";
 
@@ -55,7 +55,7 @@ function parseBouquet(flower: FlowerId): Segment[][][] {
   return layers;
 }
 
-export function AsciiBouquet({
+export const AsciiBouquet = memo(function AsciiBouquet({
   flower,
   theme: sceneTheme = "classic",
   images = [],
@@ -148,7 +148,7 @@ export function AsciiBouquet({
               <span
                 key={`${i}-${img.url.slice(0, 32)}`}
                 className={`polaroid-card polaroid-slot-${i}`}
-                style={{ animationDelay: `${0.35 + i * 0.14}s` }}
+                style={{ animationDelay: `${0.08 + i * 0.07}s` }}
               >
                 <span className="polaroid-photo">
                   {/* eslint-disable-next-line @next/next/no-img-element -- supports user-uploaded data URLs and arbitrary links */}
@@ -168,7 +168,7 @@ export function AsciiBouquet({
                     key={y}
                     className="ascii-row"
                     style={{
-                      animationDelay: `${Math.abs(y - centerRow) * 14}ms`,
+                      animationDelay: `${Math.abs(y - centerRow) * 7}ms`,
                     }}
                   >
                     {segments.map((seg, i) => (
@@ -209,4 +209,4 @@ export function AsciiBouquet({
       </span>
     </div>
   );
-}
+});
