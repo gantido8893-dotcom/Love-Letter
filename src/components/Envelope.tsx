@@ -44,17 +44,19 @@ export function Envelope({
         <div className="envelope-fold-right" />
         <div className="envelope-front" />
 
-        <motion.div
-          className="envelope-stamp"
-          animate={
-            opening
-              ? { scale: 4.4, opacity: 0, y: -26, filter: "blur(5px)" }
-              : { scale: 1, opacity: 1, y: 0, filter: "blur(0px)" }
-          }
-          transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <Stamp id={stamp} accent={accent} className="stamp-svg" />
-        </motion.div>
+        <div className="envelope-stamp-anchor">
+          <motion.div
+            className="envelope-stamp"
+            animate={
+              opening
+                ? { scale: 4.4, opacity: 0, y: -26, filter: "blur(5px)" }
+                : { scale: 1, opacity: 1, y: 0, filter: "blur(0px)" }
+            }
+            transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <Stamp id={stamp} accent={accent} className="stamp-svg" />
+          </motion.div>
+        </div>
       </motion.div>
       <motion.span
         className="envelope-hint"
