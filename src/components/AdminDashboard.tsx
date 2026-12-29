@@ -22,11 +22,13 @@ import {
 import { encodeCard } from "@/lib/card-url";
 import { isSupabaseConfigured, uploadImageFile, uploadMusicFile } from "@/lib/supabase";
 import { AsciiBouquet } from "./AsciiBouquet";
+import { AudioTrimmer } from "./AudioTrimmer";
 import { Letter } from "./Letter";
 import { Stamp } from "./Stamp";
 import { SharePanel } from "./SharePanel";
 
-const DRAFT_KEY = "heart-envelope-draft";
+const DRAFT_KEY = "keepsake-draft";
+const LEGACY_DRAFT_KEYS = ["petal-and-seal-draft", "heart-envelope-draft"];
 
 const SECTIONS = [
   { id: "flowers", num: "01", label: "Flowers" },
@@ -75,6 +77,7 @@ export function AdminDashboard() {
   const [imageUrlDraft, setImageUrlDraft] = useState("");
   const [imageUploading, setImageUploading] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [pendingAudioFile, setPendingAudioFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
@@ -82,7 +85,10 @@ export function AdminDashboard() {
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       try {
-        const saved = localStorage.getItem(DRAFT_KEY);
+        const saved =
+          localStorage.getItem(DRAFT_KEY) ??
+          LEGACY_DRAFT_KEYS.map((k) => localStorage.getItem(k)).find(Boolean) ??
+          null;
         if (saved) setCard(sanitizeCard(JSON.parse(saved)));
       } catch {
         // Ignore malformed drafts
@@ -184,8 +190,7 @@ export function AdminDashboard() {
       images: (c.images ?? []).filter((_, i) => i !== index),
     }));
 
-  const handleFile = async (file: File | undefined) => {
-    if (!file) return;
+  const uploadAudioChoice = async (file: File) => {
     setUploadError(null);
     setUploadNotice(null);
     setUploading(true);
@@ -195,6 +200,7 @@ export function AdminDashboard() {
         ...c,
         music: { kind: "upload", value: result.url, label: result.label },
       }));
+      setPendingAudioFile(null);
       setUploadNotice(`Uploaded "${result.label}" — shareable in your link.`);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Upload failed.";
@@ -204,6 +210,7 @@ export function AdminDashboard() {
           ...c,
           music: { kind: "url", value: localUrl, label: file.name },
         }));
+        setPendingAudioFile(null);
         setUploadNotice(
           "Local preview only — this audio isn't included in shared links. Add Supabase (see README), use a direct audio URL, or pick a preset to share music."
         );
@@ -215,13 +222,20 @@ export function AdminDashboard() {
     }
   };
 
+  const handleFile = (file: File | undefined) => {
+    if (!file) return;
+    setUploadError(null);
+    setUploadNotice(null);
+    setPendingAudioFile(file);
+  };
+
   return (
     <div className="admin-shell">
       <header className="admin-topbar">
         <div className="admin-brand">
           <span className="admin-brand-mark" aria-hidden="true">♥</span>
-          <span className="admin-brand-name">Envelope Studio</span>
-          <span className="admin-breadcrumb">/ compose</span>
+          <span className="admin-brand-name">Keepsake</span>
+          <span className="admin-breadcrumb">/ studio</span>
         </div>
         <div className="admin-topbar-actions">
           <Link href="/" className="btn btn-ghost btn-small">
@@ -253,11 +267,11 @@ export function AdminDashboard() {
 
         <div className="admin-main">
           <div className="admin-intro">
-            <p className="admin-eyebrow">New envelope</p>
-            <h1>Compose something lovely</h1>
+            <p className="admin-eyebrow">Keepsake Studio</p>
+            <h1>Send a bouquet that unfolds</h1>
             <p className="admin-subtitle">
-              Choose the flowers, write your note, pick a stamp and a song — then
-              send a link they can open.
+              Pick a bloom, seal it with wax, tuck Polaroid snapshots behind the
+              petals, and pair your letter with music.
             </p>
           </div>
 
@@ -332,7 +346,7 @@ export function AdminDashboard() {
                   maxLength={100}
                   value={card.letter.to}
                   onChange={(e) => setLetter("to", e.target.value)}
-                  placeholder="My dearest"
+                  placeholder="Recipient's name"
                 />
               </label>
               <label className="field">
@@ -342,7 +356,7 @@ export function AdminDashboard() {
                   maxLength={60}
                   value={card.letter.date}
                   onChange={(e) => setLetter("date", e.target.value)}
-                  placeholder="14 February 2026"
+                  placeholder="30 December 2026"
                 />
               </label>
             </div>
@@ -353,7 +367,7 @@ export function AdminDashboard() {
                 maxLength={2500}
                 value={card.letter.body}
                 onChange={(e) => setLetter("body", e.target.value)}
-                placeholder="Write your message here..."
+                placeholder="Write a personal note from the heart..."
               />
             </label>
             <label className="field">
@@ -363,7 +377,7 @@ export function AdminDashboard() {
                 maxLength={100}
                 value={card.letter.from}
                 onChange={(e) => setLetter("from", e.target.value)}
-                placeholder="Always, with love"
+                placeholder="Forever yours"
               />
             </label>
           </section>
@@ -415,7 +429,7 @@ export function AdminDashboard() {
                           addImageUrl();
                         }
                       }}
-                      placeholder="https://example.com/photo.jpg"
+                      placeholder="Paste a direct image link (https://...)"
                     />
                     <button
                       type="button"
@@ -518,15 +532,16 @@ export function AdminDashboard() {
                   role="tab"
                   aria-selected={card.music.kind === kind}
                   className={`music-tab ${card.music.kind === kind ? "is-active" : ""}`}
-                  onClick={() =>
+                  onClick={() => {
+                    setPendingAudioFile(null);
                     setCard((c) => ({
                       ...c,
                       music:
                         kind === "preset"
                           ? { kind, value: c.music.kind === "preset" ? c.music.value : MUSIC_PRESETS[0].id }
                           : { kind, value: kind === "url" ? urlDraft : "" },
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   {label}
                 </button>
@@ -573,7 +588,7 @@ export function AdminDashboard() {
                         setCard((c) => ({ ...c, music: { kind: "url", value: v } }));
                       }
                     }}
-                    placeholder="https://example.com/song.mp3"
+                    placeholder="Paste a direct MP3, WAV, or OGG link (https://...)"
                   />
                 </label>
                 {urlDraft && !isSafeAudioUrl(urlDraft) ? (
@@ -585,27 +600,39 @@ export function AdminDashboard() {
 
             {card.music.kind === "upload" ? (
               <div className="music-panel">
-                <label className="upload-drop">
-                  <input
-                    type="file"
-                    accept="audio/*,.mp3,.wav,.ogg,.m4a"
-                    disabled={uploading}
-                    onChange={(e) => {
-                      void handleFile(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
+                {pendingAudioFile ? (
+                  <AudioTrimmer
+                    file={pendingAudioFile}
+                    uploading={uploading}
+                    onConfirm={uploadAudioChoice}
+                    onUseOriginal={uploadAudioChoice}
+                    onCancel={() => setPendingAudioFile(null)}
                   />
-                  <span className="upload-icon">♪</span>
-                  <strong>{uploading ? "Uploading…" : "Choose an audio file"}</strong>
-                  <small>MP3, WAV, OGG or M4A · up to 10 MB</small>
-                </label>
+                ) : (
+                  <label className="upload-drop">
+                    <input
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.ogg,.m4a"
+                      disabled={uploading}
+                      onChange={(e) => {
+                        handleFile(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                    <span className="upload-icon">♪</span>
+                    <strong>{uploading ? "Uploading…" : "Choose an audio file"}</strong>
+                    <small>MP3, WAV, OGG or M4A · crop 30s–60s after selecting</small>
+                  </label>
+                )}
                 {!isSupabaseConfigured() ? (
                   <p className="field-hint">
                     Supabase isn&apos;t configured yet — uploads work as a local
                     preview only. See README to enable shareable uploads.
                   </p>
                 ) : null}
-                {musicSrc ? <audio className="preset-audio" src={musicSrc} controls preload="none" /> : null}
+                {musicSrc && !pendingAudioFile ? (
+                  <audio className="preset-audio" src={musicSrc} controls preload="none" />
+                ) : null}
               </div>
             ) : null}
 
