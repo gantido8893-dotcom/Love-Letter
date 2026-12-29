@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { AdminDashboard } from "@/components/AdminDashboard";
 
 export const metadata: Metadata = {
-  title: "Compose · A Little Envelope",
-  description: "Choose flowers, a stamp, a letter and music, then share your envelope.",
+  title: "Compose · Keepsake",
+  description: "Craft a Keepsake envelope with ASCII blooms, Polaroid snapshots, a foldable letter, and music.",
 };
 
 export default function AdminPage() {
