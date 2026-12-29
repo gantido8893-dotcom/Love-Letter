@@ -17,6 +17,7 @@ export function SharePanel({ card }: { card: CardConfig }) {
 
   const url = buildShareUrl(card, origin);
   const dense = url.length > 1400;
+  const qrTooLong = url.length > 2900;
 
   const copy = async () => {
     try {
@@ -51,7 +52,7 @@ export function SharePanel({ card }: { card: CardConfig }) {
   return (
     <div className="share-panel">
       <div className="share-qr-frame">
-        {origin ? (
+        {origin && !qrTooLong ? (
           <QRCodeSVG
             ref={qrRef}
             value={url}
@@ -62,16 +63,20 @@ export function SharePanel({ card }: { card: CardConfig }) {
             fgColor="#2d1a13"
           />
         ) : (
-          <div className="share-qr-placeholder" />
+          <div className="share-qr-placeholder share-qr-unavailable">
+            {qrTooLong ? "Link too long for QR — use Copy link" : ""}
+          </div>
         )}
       </div>
       <div className="share-actions">
         <button type="button" className="btn btn-primary" onClick={copy}>
           {copied ? "Link copied ✓" : "Copy share link"}
         </button>
-        <button type="button" className="btn btn-ghost" onClick={downloadQr}>
-          Download QR code
-        </button>
+        {!qrTooLong ? (
+          <button type="button" className="btn btn-ghost" onClick={downloadQr}>
+            Download QR code
+          </button>
+        ) : null}
         <Link href={url} target="_blank" rel="noreferrer" className="btn btn-ghost">
           Open recipient view ↗
         </Link>
