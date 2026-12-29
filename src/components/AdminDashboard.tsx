@@ -1,0 +1,390 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  DEFAULT_CARD,
+  FLOWERS,
+  FLOWER_IDS,
+  MUSIC_PRESETS,
+  STAMPS,
+  getMusicSrc,
+  isSafeAudioUrl,
+  sanitizeCard,
+  type CardConfig,
+  type FlowerId,
+  type MusicPresetId,
+  type StampId,
+} from "@/lib/card";
+import { encodeCard } from "@/lib/card-url";
+import { isSupabaseConfigured, uploadMusicFile } from "@/lib/supabase";
+import { AsciiBouquet } from "./AsciiBouquet";
+import { Letter } from "./Letter";
+import { Stamp } from "./Stamp";
+import { SharePanel } from "./SharePanel";
+
+const DRAFT_KEY = "heart-envelope-draft";
+
+export function AdminDashboard() {
+  const [card, setCard] = useState<CardConfig>(DEFAULT_CARD);
+  const [hydrated, setHydrated] = useState(false);
+  const [urlDraft, setUrlDraft] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      try {
+        const saved = localStorage.getItem(DRAFT_KEY);
+        if (saved) setCard(sanitizeCard(JSON.parse(saved)));
+      } catch {
+        // Ignore malformed drafts
+      }
+      setHydrated(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(card));
+    } catch {
+      // Storage may be unavailable
+    }
+  }, [card, hydrated]);
+
+  const theme = FLOWERS[card.flower];
+  const accent = card.flower === "lilies" ? "#d8c79a" : theme.swatch;
+  const previewUrl = `/${encodeCard(card)}`;
+  const musicSrc = getMusicSrc(card.music);
+
+  const setFlower = (flower: FlowerId) => setCard((c) => ({ ...c, flower }));
+  const setStamp = (stamp: StampId) => setCard((c) => ({ ...c, stamp }));
+  const setLetter = (key: keyof CardConfig["letter"], value: string) =>
+    setCard((c) => ({ ...c, letter: { ...c.letter, [key]: value } }));
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadError(null);
+    setUploadNotice(null);
+    setUploading(true);
+    try {
+      const result = await uploadMusicFile(file);
+      setCard((c) => ({
+        ...c,
+        music: { kind: "upload", value: result.url, label: result.label },
+      }));
+      setUploadNotice(`Uploaded "${result.label}" — shareable in your link.`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Upload failed.";
+      if (!isSupabaseConfigured() && file.type.startsWith("audio/")) {
+        const localUrl = URL.createObjectURL(file);
+        setCard((c) => ({
+          ...c,
+          music: { kind: "url", value: localUrl, label: file.name },
+        }));
+        setUploadNotice(
+          "Local preview only — this audio isn't included in shared links. Add Supabase (see README), use a direct audio URL, or pick a preset to share music."
+        );
+      } else {
+        setUploadError(message);
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="admin-shell">
+      <header className="admin-header">
+        <div>
+          <p className="admin-eyebrow">Envelope Studio</p>
+          <h1>Compose something lovely</h1>
+          <p className="admin-subtitle">
+            Choose the flowers, write your note, pick a stamp and a song — then
+            send a link they can open.
+          </p>
+        </div>
+        <Link href="/" className="btn btn-ghost">
+          View recipient page
+        </Link>
+      </header>
+
+      <div className="admin-grid">
+        <div className="admin-controls">
+          <section className="admin-card">
+            <div className="admin-section-head">
+              <span className="step-num">01</span>
+              <div>
+                <h2>Flowers &amp; background</h2>
+                <p>The background shifts to a darker tone of the chosen bloom.</p>
+              </div>
+            </div>
+            <div className="flower-grid">
+              {FLOWER_IDS.map((id) => {
+                const f = FLOWERS[id];
+                const active = card.flower === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`flower-option ${active ? "is-active" : ""}`}
+                    onClick={() => setFlower(id)}
+                    style={{ ["--swatch" as string]: f.swatch, ["--dark" as string]: f.background }}
+                  >
+                    <span className="flower-swatch" aria-hidden="true">
+                      <span />
+                    </span>
+                    <span className="flower-name">{f.label}</span>
+                    <span className="flower-note">{f.note}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="admin-card">
+            <div className="admin-section-head">
+              <span className="step-num">02</span>
+              <div>
+                <h2>Stamp design</h2>
+                <p>Premade heart seals for the envelope.</p>
+              </div>
+            </div>
+            <div className="stamp-grid">
+              {STAMPS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`stamp-option ${card.stamp === s.id ? "is-active" : ""}`}
+                  onClick={() => setStamp(s.id)}
+                >
+                  <Stamp id={s.id} accent={accent} className="stamp-thumb" />
+                  <span>{s.label}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="admin-card">
+            <div className="admin-section-head">
+              <span className="step-num">03</span>
+              <div>
+                <h2>Your letter</h2>
+                <p>Written by hand on aged paper.</p>
+              </div>
+            </div>
+            <div className="form-row">
+              <label className="field">
+                <span>To</span>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={card.letter.to}
+                  onChange={(e) => setLetter("to", e.target.value)}
+                  placeholder="My dearest"
+                />
+              </label>
+              <label className="field">
+                <span>Date (optional)</span>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={card.letter.date}
+                  onChange={(e) => setLetter("date", e.target.value)}
+                  placeholder="14 February 2026"
+                />
+              </label>
+            </div>
+            <label className="field">
+              <span>Message</span>
+              <textarea
+                rows={7}
+                maxLength={2500}
+                value={card.letter.body}
+                onChange={(e) => setLetter("body", e.target.value)}
+                placeholder="Write your message here..."
+              />
+            </label>
+            <label className="field">
+              <span>Signature</span>
+              <input
+                type="text"
+                maxLength={100}
+                value={card.letter.from}
+                onChange={(e) => setLetter("from", e.target.value)}
+                placeholder="Always, with love"
+              />
+            </label>
+          </section>
+
+          <section className="admin-card">
+            <div className="admin-section-head">
+              <span className="step-num">04</span>
+              <div>
+                <h2>Music</h2>
+                <p>Starts gently when the envelope is opened.</p>
+              </div>
+            </div>
+            <div className="music-tabs" role="tablist" aria-label="Music source">
+              {(
+                [
+                  ["preset", "Preset"],
+                  ["url", "Audio URL"],
+                  ["upload", "Upload"],
+                  ["none", "No music"],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="tab"
+                  aria-selected={card.music.kind === kind}
+                  className={`music-tab ${card.music.kind === kind ? "is-active" : ""}`}
+                  onClick={() =>
+                    setCard((c) => ({
+                      ...c,
+                      music:
+                        kind === "preset"
+                          ? { kind, value: c.music.kind === "preset" ? c.music.value : MUSIC_PRESETS[0].id }
+                          : { kind, value: kind === "url" ? urlDraft : "" },
+                    }))
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {card.music.kind === "preset" ? (
+              <div className="preset-list">
+                {MUSIC_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`preset-item ${card.music.value === p.id ? "is-active" : ""}`}
+                    onClick={() =>
+                      setCard((c) => ({
+                        ...c,
+                        music: { kind: "preset", value: p.id as MusicPresetId },
+                      }))
+                    }
+                  >
+                    <span className="preset-icon">♪</span>
+                    <span className="preset-text">
+                      <strong>{p.label}</strong>
+                      <small>{p.note}</small>
+                    </span>
+                    {card.music.value === p.id ? <span className="preset-check">✓</span> : null}
+                  </button>
+                ))}
+                {musicSrc ? <audio className="preset-audio" src={musicSrc} controls preload="none" /> : null}
+              </div>
+            ) : null}
+
+            {card.music.kind === "url" ? (
+              <div className="music-panel">
+                <label className="field">
+                  <span>Direct audio URL (MP3, WAV, OGG…)</span>
+                  <input
+                    type="url"
+                    value={urlDraft || (card.music.value.startsWith("blob:") ? "" : card.music.value)}
+                    onChange={(e) => {
+                      setUrlDraft(e.target.value);
+                      const v = e.target.value.trim();
+                      if (!v || isSafeAudioUrl(v)) {
+                        setCard((c) => ({ ...c, music: { kind: "url", value: v } }));
+                      }
+                    }}
+                    placeholder="https://example.com/song.mp3"
+                  />
+                </label>
+                {urlDraft && !isSafeAudioUrl(urlDraft) ? (
+                  <p className="field-error">Use an http(s) link to an audio file.</p>
+                ) : null}
+                {musicSrc ? <audio className="preset-audio" src={musicSrc} controls preload="none" /> : null}
+              </div>
+            ) : null}
+
+            {card.music.kind === "upload" ? (
+              <div className="music-panel">
+                <label className="upload-drop">
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.ogg,.m4a"
+                    disabled={uploading}
+                    onChange={(e) => {
+                      void handleFile(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                  <span className="upload-icon">♪</span>
+                  <strong>{uploading ? "Uploading…" : "Choose an audio file"}</strong>
+                  <small>MP3, WAV, OGG or M4A · up to 10 MB</small>
+                </label>
+                {!isSupabaseConfigured() ? (
+                  <p className="field-hint">
+                    Supabase isn&apos;t configured yet — uploads work as a local
+                    preview only. See README to enable shareable uploads.
+                  </p>
+                ) : null}
+                {musicSrc ? <audio className="preset-audio" src={musicSrc} controls preload="none" /> : null}
+              </div>
+            ) : null}
+
+            {uploadError ? <p className="field-error">{uploadError}</p> : null}
+            {uploadNotice ? <p className="field-hint">{uploadNotice}</p> : null}
+          </section>
+
+          <section className="admin-card">
+            <div className="admin-section-head">
+              <span className="step-num">05</span>
+              <div>
+                <h2>Share</h2>
+                <p>Send the link or print the QR code.</p>
+              </div>
+            </div>
+            {card.music.value.startsWith("blob:") ? (
+              <p className="field-hint">
+                Note: your locally uploaded audio is only a preview and won&apos;t
+                be included in the share link.
+              </p>
+            ) : null}
+            <SharePanel card={card} />
+          </section>
+        </div>
+
+        <aside className="admin-preview-col">
+          <div className="admin-preview-sticky">
+            <div className="preview-heading">
+              <h2>Live preview</h2>
+              <a href={previewUrl} target="_blank" rel="noreferrer" className="btn btn-small">
+                Open full experience ↗
+              </a>
+            </div>
+            <div
+              className="preview-frame"
+              style={{
+                ["--bg" as string]: theme.background,
+                ["--glow" as string]: theme.glow,
+                ["--accent" as string]: theme.accent,
+              }}
+            >
+              <div className="preview-bouquet">
+                <AsciiBouquet flower={card.flower} blooming={false} />
+              </div>
+              <div className="preview-letter">
+                <Letter letter={card.letter} accent={accent} />
+              </div>
+              <div className="preview-stamp">
+                <Stamp id={card.stamp} accent={accent} />
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
