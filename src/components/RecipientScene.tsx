@@ -8,6 +8,7 @@ import { loadShortCard } from "@/lib/supabase";
 import { Envelope } from "./Envelope";
 import { AsciiBouquet } from "./AsciiBouquet";
 import { BouquetKeepsakes } from "./BouquetKeepsakes";
+import { HeartSwarm, SWARM_LIFETIME_MS } from "./HeartSwarm";
 import { LetterScroller } from "./LetterScroller";
 import { MusicToggle, useMusicPlayer } from "./MusicPlayer";
 
@@ -20,7 +21,9 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   const [loadingShort, setLoadingShort] = useState(false);
   const [phase, setPhase] = useState<Phase>("sealed");
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [swarmTrigger, setSwarmTrigger] = useState(0);
   const openTimer = useRef<number | undefined>(undefined);
+  const swarmTimer = useRef<number | undefined>(undefined);
   const musicSrc = getMusicSrc(card.music);
   const { play, toggle, muted } = useMusicPlayer(musicSrc);
   const theme = FLOWERS[card.flower];
@@ -46,6 +49,7 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
     const onHashChange = () => {
       setPhase("sealed");
       setScrollProgress(0);
+      setSwarmTrigger(0);
       window.scrollTo({ top: 0 });
       void syncFromHash();
     };
@@ -75,20 +79,28 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
   }, [phase]);
 
   useEffect(() => {
-    return () => window.clearTimeout(openTimer.current);
+    return () => {
+      window.clearTimeout(openTimer.current);
+      window.clearTimeout(swarmTimer.current);
+    };
   }, []);
 
   const handleOpen = useCallback(() => {
     if (phase !== "sealed") return;
     setPhase("opening");
+    setSwarmTrigger((n) => n + 1);
     // Must be called synchronously in the click handler for autoplay policies.
     play();
     window.clearTimeout(openTimer.current);
     openTimer.current = window.setTimeout(() => setPhase("open"), 1420);
+    window.clearTimeout(swarmTimer.current);
+    swarmTimer.current = window.setTimeout(() => setSwarmTrigger(0), SWARM_LIFETIME_MS);
   }, [phase, play]);
 
   const handleReset = useCallback(() => {
     window.clearTimeout(openTimer.current);
+    window.clearTimeout(swarmTimer.current);
+    setSwarmTrigger(0);
     setPhase("sealed");
     setScrollProgress(0);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -147,6 +159,11 @@ export function RecipientScene({ initialCard }: { initialCard: CardConfig }) {
           </button>
         </>
       )}
+
+      <HeartSwarm
+        triggerId={swarmTrigger}
+        colors={[accent, theme.accent, "#fff2e2", "#f6a6b8", "#d95b78"]}
+      />
     </main>
   );
 }
